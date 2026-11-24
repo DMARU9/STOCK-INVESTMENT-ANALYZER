@@ -32,7 +32,16 @@ poetry run pytest
 
 # 特定テストファイルを実行
 poetry run pytest tests/unit/api/admin/test_batch.py -q
+
+# Unit のみを軽量実行（カバレッジ・並列なし）
+poetry run pytest -o addopts="" tests/unit/
+# 同様に軽量だが出力を抑えたい場合（-ra -q だけ残す）
+poetry run pytest -o addopts="-ra -q" tests/unit/
 ```
+
+**前提**: クリーンチェックアウト直後は pytest を実行する前に `.env.example` を `.env` にコピーし、`APP_NAME`・`APP_VERSION`・`DATABASE_URL` を設定してください。未設定の場合、コレクション時に `SettingsValidationError` で失敗します。なお `-o addopts=""` は `pyproject.toml:83` の既定 addopts に含まれる `-ra -q` も消去するため、約905件の unit が verbose 出力になります。出力を抑えたい場合は上の `-o addopts="-ra -q"` 版を使用してください。
+
+遅延要因と軽量実行の使い分けは [テスト戦略](docs/develop-guide/testing_strategy.md) を参照してください。
 
 ## 注意点
 - 実際の外部API (Yahoo Finance 等) を使う統合テストはネットワークや認証情報が必要です。CI環境ではスキップされる場合があります。

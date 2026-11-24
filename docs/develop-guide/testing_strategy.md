@@ -1,6 +1,6 @@
 category: develop-guide
 ai_context: high
-last_updated: 2026-03-02
+last_updated: 2026-11-24
 related_docs:
 	- ../develop-guide/development-workflow.md
 
@@ -155,9 +155,31 @@ poetry run pytest tests/e2e/
 # カバレッジ測定
 poetry run pytest --cov=app tests/unit/
 
+# Unit 反復用の軽量実行（カバレッジ・並列なし）
+poetry run pytest -o addopts="" tests/unit/
+```
+
+`-o addopts=""` で `pyproject.toml:83` の既定 addopts（`--cov=app --cov-report=term-missing -n auto --dist=loadgroup`）を上書きするため、カバレッジ計測と全コア並列のオーバーヘッドなしで unit のみを実行できます。なお、`-ra -q` も消去されるため約905件の unit が verbose 出力になります。出力を抑えたい場合は `poetry run pytest -o addopts="-ra -q" tests/unit/` を使用してください。カバレッジを確認したい場合は通常の全体実行（`poetry run pytest`、または `poetry run pytest --cov=app tests/unit/`）を使い分けてください。両者の違いと遅延の構造要因は後述の「テスト実行時間の構造要因」を参照してください。
+
+**前提**: クリーンチェックアウト直後は pytest コマンドを実行する前に `.env.example` を `.env` にコピーし、`APP_NAME`・`APP_VERSION`・`DATABASE_URL` を設定してください。未設定の場合、コレクション時に `SettingsValidationError` で失敗します。
+
+```bash
 # Unit Test 命名規約チェック（CI で自動実行）
 python scripts/hooks/check_unit_test_coverage.py
 ```
+
+## テスト実行時間の構造要因
+
+全体実行が遅いのは設定とテスト方針に由来する構造的な要因によるもので、以下の4要因が原因です（意図的な設計であり、E2E の設定変更は行いません）。
+
+| 要因 | 根拠（ファイル:行） | 影響 |
+|---|---|---|
+| 常時カバレッジ計測と全コア並列 | `pyproject.toml:83` -- `addopts = "-ra -q --cov=app --cov-report=term-missing -n auto --dist=loadgroup"` | 全 pytest 実行でカバレッジ計測と `-n auto` による並列化が常に有効になり、1ファイルだけの実行にもオーバーヘッドが乗る |
+| E2E の単一ワーカー固定 | `tests/conftest.py:29-35` -- `pytest_collection_modifyitems` が全 E2E 項目へ `pytest.mark.e2e` と `xdist_group("e2e")` を自動付与 | `xdist_group` により E2E 全件が同じワーカーに集約され、全体実行のクリティカルパスが長くなる（意図的な設計） |
+| E2E の実 DB 利用 | `tests/e2e/conftest.py:177-204`（session-autouse で `alembic upgrade head` による実 DB マイグレーション）、`:207-353`（session-autouse の実データ投入）、`:387-506`（実データ削除・CSV ロード） | マイグレーションと大量の実データ投入/削除が E2E の実行時間を押し上げる |
+| 実 API / 実永続化の方針 | `docs/develop-guide/testing_strategy.md:49-61`（本ファイルの E2E Test 節）-- 実外部API呼び出し・実データの DB 永続化確認を明記 | 全面モック化による高速化は非ゴール。ネットワーク取得を伴うため実行時間が長くなることは許容される方針 |
+
+**反復実行の使い分け:** 開発中の unit 反復では `poetry run pytest -o addopts="" tests/unit/`（カバレッジなし・並列オーバーヘッドなし）を推奨します。提出前やカバレッジ確認では `poetry run pytest`（既定 addopts による全体実行・カバレッジ付き）を使用してください。なお commit フック（`.pre-commit-config.yaml:86-92`）の pytest は `scripts/hooks/run_check_with_status.py:221-262` の wrapper が integration / e2e を除外して実行するため、上記の遅延要因の一部はフック実行時には適用されません。
 
 ## 参考資料
 
