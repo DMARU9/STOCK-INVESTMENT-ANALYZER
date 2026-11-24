@@ -7,7 +7,7 @@
 #       sprint_plan.py のパーサが使えず、テンプレートに従い手動生成した。
 
 generated: 11-24-2026 20:11
-last_updated: 11-24-2026 20:11
+last_updated: 11-24-2026 20:40
 project: STOCK-INVESTMENT-ANALYZER
 project_key: NOKEY
 tracking_system: file-system
@@ -15,9 +15,9 @@ story_location: "_bmad-output/implementation-artifacts"
 
 development_status:
   # エピック1: 不要物の削除 (story 1 / CAP-1)
-  epic-1: backlog
-  1-1-unused-files-removal: ready-for-dev
-  epic-1-retrospective: optional
+  epic-1: done
+  1-1-unused-files-removal: done
+  epic-1-retrospective: done
 
   # エピック2: ドキュメントと実設定の整合性修正 (story 2 / CAP-3)
   epic-2: backlog
