@@ -1,0 +1,9 @@
+# プロジェクト固有の bmad-build-auto 上書き。
+# .openclaude/skills/bmad-build-auto/customize.toml の [workflow] を上書きする。
+
+[workflow]
+
+persistent_facts = [
+  "SPRINT-STATUS SYNC (must do before reporting completion): after implementing a story/epic, verify with `uv run --no-cache {project-root}/.claude/skills/bmad-retrospective/scripts/sprint_status.py detect-epic --file {project-root}/_bmad-output/implementation-artifacts/sprint-status.yaml --epic <N>` (N = the epic from intent), then open {project-root}/_bmad-output/implementation-artifacts/sprint-status.yaml and set the implemented story keys and their parent `epic-<N>` to `done` if they are still `backlog` or `in-progress`. Preserve comments and structure, update last_updated. If sprint-status.yaml does not exist, record the skip explicitly.",
+  "RESULT ARTIFACT NAMING (never reuse a fixed name): whenever this workflow writes a result document (HALT fallback included), name it with the epic/story identity plus a timestamp, e.g. `bmad-build-auto-result-epic<N>-<story-or-slug>-<YYYYMMDD-HHMMSS>.md`. Do not write to a shared/fixed `bmad-build-auto-result-<timestamp>.md` that could overwrite a different epic's result.",
+]

@@ -1,5 +1,6 @@
-# Claude Code files
-.claude/
+# Claude Code files — BMad skills are tracked so OpenClaude can load them
+.claude/*
+!.claude/skills/
 AI_INSTRUCTIONS.md
 .serena/
 prompt.md

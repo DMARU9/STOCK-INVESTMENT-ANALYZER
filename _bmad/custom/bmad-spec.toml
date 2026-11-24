@@ -1,0 +1,8 @@
+# bmad-spec チーム共通 override (Epic 12 action item 40)。
+# spec の Open Question を解消するとき、旧挙動を期待値として固定している
+# テストを見落として仕様だけが変わる事故を防ぐための恒久ルール。
+
+[workflow]
+persistent_facts = [
+  "仕様の Open Question を解消する際は、旧挙動を期待値として固定しているテストを必ず影響リストに含め、仕様・本番実装・テスト期待値を同一の変更で更新する (Epic 12 A40 の教訓)。",
+]
