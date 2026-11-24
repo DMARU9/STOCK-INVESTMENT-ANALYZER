@@ -1,0 +1,36 @@
+- id: "1"
+  title: 不要物の削除
+  description: >-
+    work/、precommit_output.txt、scripts/deprecated/ を削除し、削除対象を参照している
+    docs の記述を整理する（SPEC.md CAP-1 / refactor-inventory.md の削除候補に対応）。
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    E2E の実 API 方針は変更しない。docs/tasks/nikkei225_implementation_guide.md の
+    work/ 参照は、対応する実装テストの場所へのリンクに置換すること。
+    scripts/dataabseUtil/ は今回の削除対象に含めない。
+- id: "2"
+  title: ドキュメントと実設定の整合性修正
+  description: >-
+    README の Python 要件・requirements.txt 参照・実行コマンド、SETUP.md の PostgreSQL
+    手順を、現在の Poetry/SQLite + Alembic 構成に合わせる（SPEC.md CAP-3 に対応）。
+  invoke_dev_with: >-
+    requirements.txt は作成しない。poetry install / poetry run を正しい手順として記載し、
+    古い参照を残さないこと。
+- id: "3"
+  title: テスト実行の高速化
+  description: >-
+    unit のみを軽量に実行できる導線を整備し、全体実行が遅い理由を設定ファイル上の根拠と
+    ともに説明できるようにする（SPEC.md CAP-2 / refactor-inventory.md の遅延要因に対応）。
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    pyproject.toml の addopts から --cov を外す場合でも、E2E の xdist_group 固定は維持する。
+    E2E の実 API / 実 DB テストをモックへ置き換えることは禁止。
+- id: "4"
+  title: コード・テストの重複整理
+  description: >-
+    converter / fetcher / saver / parser の重複と tests/e2e/utils.py の肥大を調査し、
+    共通化または現状維持の判断理由を添えて実施する（SPEC.md CAP-4 に対応）。
+  done_checkpoint: true
+  invoke_dev_with: >-
+    同名の unit テストは app ツリーをミラーしたものなので削除しない。共通化は依頼された
+    範囲内で、各項目の判断理由を残してから実施すること。
