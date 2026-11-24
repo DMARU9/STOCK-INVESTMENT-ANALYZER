@@ -28,6 +28,7 @@
 - [BRANCH-REGULATION.md](BRANCH-REGULATION.md) — ブランチ戦略と命名規則（Git Flow準拠、feature/fix/hotfixなど）。
 - [COMMIT-REGULATION.md](COMMIT-REGULATION.md) — コミットメッセージの規約（type、scope、フォーマット）。
 - [testing_strategy.md](testing_strategy.md) — テスト戦略（単体/統合/E2Eテスト、カバレッジ目標、命名規則）。
+- [refactor-decisions.md](refactor-decisions.md) — 同名モジュール群と E2E DB ヘルパーの共通化判断記録。
 
 ## 補足 / 運用
 

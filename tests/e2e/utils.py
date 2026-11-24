@@ -743,6 +743,21 @@ async def fetch_screening_result_rows() -> List[Dict[str, Any]]:
 # ========== DB Verification Functions (Phase 1) ==========
 
 
+def _new_verification_session() -> tuple[Any, Any]:
+    """DB 検証ヘルバー共通の engine 生成と AsyncSession 生成.
+
+    呼び出し側は ``engine.dispose()`` を ``finally`` で呼ぶこと。
+    engine 生成を呼び出し側の ``try`` の外に置くことで、設定エラーは従来どおり
+    呼び出し側へ伝播する。
+    """
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from app.utils.database import get_database_url
+
+    engine = create_async_engine(get_database_url())
+    return engine, AsyncSession(engine)
+
+
 async def _verify_table_has_data_async(table_class: Any) -> bool:
     """テーブルに1行以上のデータが存在するかを非同期で確認する（内部用）.
 
@@ -753,13 +768,10 @@ async def _verify_table_has_data_async(table_class: Any) -> bool:
         テーブルに1行以上のデータが存在する場合 True、存在しない場合 False
     """
     from sqlalchemy import func, select
-    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-    from app.utils.database import get_database_url
-
-    engine = create_async_engine(get_database_url())
+    engine, session = _new_verification_session()
     try:
-        async with AsyncSession(engine) as session:
+        async with session:
             result = await session.execute(select(func.count()).select_from(table_class))
             count = result.scalar()
             return count is not None and count > 0
@@ -779,13 +791,10 @@ async def _cleanup_table_async(table_class: Any) -> None:
         table_class: SQLAlchemy のモデルクラス
     """
     from sqlalchemy import delete
-    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-    from app.utils.database import get_database_url
-
-    engine = create_async_engine(get_database_url())
+    engine, session = _new_verification_session()
     try:
-        async with AsyncSession(engine) as session:
+        async with session:
             await session.execute(delete(table_class))
             await session.commit()
     except Exception as e:
@@ -806,13 +815,10 @@ async def _verify_table_is_empty_async(table_class: Any) -> bool:
         テーブルが空である場合 True、1行以上のデータが存在する場合 False
     """
     from sqlalchemy import func, select
-    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-    from app.utils.database import get_database_url
-
-    engine = create_async_engine(get_database_url())
+    engine, session = _new_verification_session()
     try:
-        async with AsyncSession(engine) as session:
+        async with session:
             result = await session.execute(select(func.count()).select_from(table_class))
             count = result.scalar()
             return count is None or count == 0

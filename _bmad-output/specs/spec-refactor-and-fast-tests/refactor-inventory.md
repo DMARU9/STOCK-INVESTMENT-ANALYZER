@@ -26,7 +26,7 @@
 
 | 項目 | 根拠 | 影響 |
 |---|---|---|
-| `pyproject.toml:90` addopts に `--cov=app --cov-report=term-missing -n auto --dist=loadgroup` | 全 pytest 実行で常時カバレッジ + 全コア並列 | 単一テストファイルにもオーバーヘッド |
+| `pyproject.toml:83` addopts に `--cov=app --cov-report=term-missing -n auto --dist=loadgroup` | 全 pytest 実行で常時カバレッジ + 全コア並列 | 単一テストファイルにもオーバーヘッド |
 | `tests/conftest.py:29-35` | 全 E2E 項目へ `xdist_group("e2e")` を自動付与 | E2E 全件が1ワーカーに固定（意図的な設計） |
 | `tests/e2e/conftest.py:177-204, 207-353, 387-506` | 実 DB への Alembic upgrade、session-autouse の実データ投入・削除、CSV ロード | E2E は minutos 単位になり得る |
 | `docs/develop-guide/testing_strategy.md:49-61` | 実 API + 実 DB + 実永続化を E2E 方針として明記 | 高速化のための全面モック化は非ゴール |
@@ -42,3 +42,10 @@
 
 - E2E の実 API / 実 DB 方針: 維持（testing_strategy.md の明示方針）。
 - unit テストの app ツリー・ミラー命名: 維持（check_unit_test_coverage.py で強制）。
+
+## 重複整理の判断（Story 4）
+
+同名 converter / fetcher / saver / parser 23 ファイルと E2E DB 検証ヘルパーの
+共通化可否・判断理由は `docs/develop-guide/refactor-decisions.md` に記録済み。
+本 inventory の「重複候補」は調査済みであり、app 側は現状維持、E2E の 3 ヘルバーのみ
+生命周期を共通化した。
