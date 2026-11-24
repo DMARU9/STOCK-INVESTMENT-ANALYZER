@@ -128,3 +128,12 @@ unit 反復用の軽量実行コマンドを README と testing_strategy.md に�
 ### Residual risks
 - CAP-2 の「カバレッジ付き全体実行より速い」は実測していない（構造要因の説明のみ）。
 - `AGENTS.md` の軽量実行導線は次回 PC refresh で更新予定。
+
+### 2026-11-24 — Review pass (final blind-hunter result / measured correction)
+- verdicts: 18 findings added — high 2, medium 8, low 5, false 3 (execution-timing feedback from the late blind-hunter result).
+- findings (correction set, patch applied):
+  - `[high]` `[patch]` 軽量実行コマンド `-o addopts=""` は実測で約131秒に対し、`-o addopts="-ra -q -n auto --dist=loadgroup"`（cov のみ除外）は約36秒、既定 addopts は約46秒。`-n auto` の並列化がカバレッジ負荷を上回るため、軽量導線を cov のみ除外方式へ修正（README / testing_strategy）。
+  - `[high]` `[patch]` 指定 addopts 中華の `fail_under=65` が unit 単体実行を毎回失敗させていた（33% で FAIL）。cov 除外により解消。
+  - `[medium]` `[patch]` 遅延要因テーブルから「-n auto は 1 ファイルにもオーバーヘッド」という実測不支持の記述を削除し、カバレッジと fail_under に整理。
+  - `[low]` `[patch]` 実測値（A: 131s / B: 46s / C: 36s、小規模サンプル A: 6.9s B: 21.4s C: 0.6s）を説明に記録。
+- （その他の指摘: SPEC の速度検証は agent-context defer、readme の setup 手順と CI スキップ記述は当 story scope 外のため既存 triage に集約）
