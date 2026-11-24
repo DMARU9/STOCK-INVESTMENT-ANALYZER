@@ -3,20 +3,12 @@
 このリポジトリは株価データの取得・保存・分析を行うサービスです。以下はローカルでの起動・開発・テスト手順の簡易ガイドです。
 
 ## 前提
-- Python 3.9+ がインストールされていること
-- 推奨: `poetry` を使った環境構築（プロジェクトは Poetry を前提としています）
+- Python `>=3.10,<3.15` がインストールされていること（`pyproject.toml` の python 要件に準拠）
+- Poetry がインストールされていること（依存管理は Poetry を前提としています）
 
 ## 開発環境の準備（Poetry）
 ```bash
 poetry install
-poetry shell
-```
-
-## 開発環境の準備（venv + pip）
-```powershell
-# PowerShell 例 (Windows)
-& .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 ```
 
 ## サーバー起動（ローカル）
@@ -24,8 +16,6 @@ python -m pip install -r requirements.txt
 
 ```bash
 # 開発モード (ホットリロード有効)
-python -m uvicorn app.main:app --reload --port 8000
-# または Poetry を利用している場合
 poetry run uvicorn app.main:app --reload --port 8000
 ```
 
@@ -38,15 +28,16 @@ poetry run uvicorn app.main:app --reload --port 8000
 ## テスト実行
 ```bash
 # 全テスト
-pytest
+poetry run pytest
 
 # 特定テストファイルを実行
-pytest tests/unit/api/v1/test_batch.py -q
+poetry run pytest tests/unit/api/admin/test_batch.py -q
 ```
 
 ## 注意点
 - 実際の外部API (Yahoo Finance 等) を使う統合テストはネットワークや認証情報が必要です。CI環境ではスキップされる場合があります。
 - 実際に大量データを取得するバッチ処理はローカルでの実行負荷が高くなるため、テストではモックや小規模なパラメータで動作確認してください。
+- データベースの初期化・マイグレーション手順は `docs/setup/SETUP.md`、スクリプトの詳細は `scripts/databaseSetup/README.md` を参照してください。
 
----
-README を更新しました。詳しい開発フローや設計は `docs/` 以下を参照してください。
+## 参考
+詳しい開発フローや設計は `docs/` 以下を参照してください。

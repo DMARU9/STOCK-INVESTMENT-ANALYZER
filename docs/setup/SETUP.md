@@ -1,83 +1,77 @@
+---
 category: setup
 ai_context: low
-last_updated: 2025-12-03
+last_updated: 2026-11-24
 related_docs:
-	- ../architecture/layers/data_storage_layer.md
-	- ../README.md
-	- ../develop-guide/development-workflow.md
+  - ../architecture/layers/data_storage_layer.md
+  - ../README.md
+  - ../develop-guide/development-workflow.md
+  - ../../scripts/databaseSetup/README.md
+---
 
-# PostgreSQL セットアップ
+# SQLite データベースセットアップ
 
 ## 目次
-- [PostgreSQL セットアップ](#postgresql-セットアップ)
-  - [目次](#目次)
-  - [1. 概要](#1-概要)
-  - [2. 対象ファイル・スクリプト](#2-対象ファイルスクリプト)
-  - [3. `.env` の最小設定例](#3-env-の最小設定例)
-  - [4. スクリプト実行例](#4-スクリプト実行例)
-  - [5. 参考](#5-参考)
-  - [6. 作成者情報](#6-作成者情報)
+- [1. 概要](#1-概要)
+- [2. 対象ファイル・スクリプト](#2-対象ファイルスクリプト)
+- [3. `.env` の設定例](#3-env-の設定例)
+- [4. セットアップ手順](#4-セットアップ手順)
+- [5. 参考](#5-参考)
 
 ---
 
 ## 1. 概要
 
-このドキュメントは、開発者が本プロジェクト用のローカル PostgreSQL を構成する際に必要な最小情報（参照するスクリプトと環境変数の例）を示します。詳細なインストール手順や検証手順は省略しています。
+このドキュメントは、ローカル開発用の SQLite データベースを準備する最小限の手順を示します。スクリプトの詳細な振る舞い・オプション・トラブルシューティングは `scripts/databaseSetup/README.md` を参照してください。DB スキーマの変更は Alembic マイグレーションで管理し、手動の SQL は書きません。
 
 ## 2. 対象ファイル・スクリプト
 
-- スクリプトディレクトリ: `scripts/databaseSetup/`
-  - `setup_db.bat`（Windows）
-  - `setup_db.sh`（Linux/macOS）
-- SQL スキーマ: `scripts/databaseSetup/sql/*.sql`（例: `create_stock_tables.sql`, `create_management_tables.sql`）
+`scripts/databaseSetup/` 配下の Python スクリプトを使用します（プラットフォーム別のラッパーは削除済みです）。
 
-## 3. `.env` の最小設定例
+- `scripts/databaseSetup/setup_sqlite.py` — DB の作成、Alembic マイグレーションの適用、`ensure_sqlite_tables.py` によるテーブル補完まで行う統合スクリプト。
+- `scripts/databaseSetup/teardown_sqlite.py` — 指定した DB ファイルを削除するスクリプト（ダウングレードではなくファイル削除）。共有環境・本番では自動実行せず、実行前に人の承認を取ってください。
+- `scripts/databaseSetup/ensure_sqlite_tables.py` — `Base.metadata` を参照し、不足しているテーブルを `create_all()` で作成する補助スクリプト（単体でも実行可能）。
+- `scripts/databaseSetup/README.md` — スクリプトの仕様・全オプション・注意点を記載した正しい情報源。
 
-プロジェクトルートに `.env` を置き、以下の最小設定を用意してください（機密情報は適切に管理してください）。
+DB の指定の優先順位は CLI 引数 > `SQLITE_DB_FILE`（`.env`）> `DATABASE_URL`（`.env`）> 既定値（`<repo_root>/data/sqlite.db`）です。`ensure_sqlite_tables.py` を単体実行する場合は `DATABASE_URL` が `SQLITE_DB_FILE` より優先される点に注意してください。
+
+## 3. `.env` の設定例
+
+プロジェクトルートに `.env` を置き、`.env.example` を参考に SQLite 用の設定を記述します（パスワード等の機密情報は git にコミットしないでください）。
 
 ```env
-PGHOST=localhost
-PGPORT=5432
-PGUSER=postgres
-PGPASSWORD=<postgres_user_password>
-
-NEW_DB=stock_investment_db
-NEW_DB_USER=stock_user
-NEW_DB_PASSWORD=<new_password>
-
-DATABASE_URL=postgresql+asyncpg://stock_user:<new_password>@localhost:5432/stock_investment_db
+SQLITE_DB_FILE=data/sqlite.db
+SQLITE_JOURNAL_MODE=WAL
+SQLITE_SYNCHRONOUS=FULL
+SQLITE_TIMEOUT=30
+SQLITE_FOREIGN_KEYS=true
+DATABASE_URL=sqlite:///data/sqlite.db
 ```
 
-`.env.example` に同様のテンプレートを追加してください（パスワードは空欄で）。
+## 4. セットアップ手順
 
-## 4. スクリプト実行例
-
-- Windows (PowerShell):
-
-```powershell
-.
-\scripts\databaseSetup\setup_db.bat
-```
-
-- Linux/macOS:
+依存のインストールと DB 初期化を `poetry run` 経由で実行します（Unix 系でも同様です）。
 
 ```bash
-export $(cat .env | xargs)
-bash scripts/databaseSetup/setup_db.sh
-```
+# 依存をインストール
+poetry install
 
-スクリプトは環境変数を参照して動作します。詳細な引数・オプションは各スクリプトのヘルプを参照してください。
+# デフォルト DB を作成し、Alembic マイグレーションを適用
+poetry run python scripts/databaseSetup/setup_sqlite.py
+
+# DB ファイルを明示的に指定する場合
+poetry run python scripts/databaseSetup/setup_sqlite.py path/to/stock.db
+
+# Windows での永続化（setx）を避けたい場合。CI / 共有環境では必須です
+poetry run python scripts/databaseSetup/setup_sqlite.py --no-persist
+
+# DB を削除する場合（実行前に対象を確認すること）
+poetry run python scripts/databaseSetup/teardown_sqlite.py
+```
 
 ## 5. 参考
 
-- `scripts/databaseSetup/setup_db.bat`
-- `scripts/databaseSetup/setup_db.sh`
-- `scripts/databaseSetup/sql/create_stock_tables.sql`
-- `docs/architecture/layers/data_storage_layer.md`
-
-## 6. 作成者情報
-
-作成者: 自動生成 / 編集調整
-最終更新日: 2025-12-03
-
----
+- `scripts/databaseSetup/README.md` — スクリプトの詳細仕様、全オプション、内部フロー、トラブルシューティング
+- `.env.example` — SQLite / 接続設定のテンプレート
+- `docs/architecture/layers/data_storage_layer.md` — データストレージ層の設計
+- `docs/develop-guide/development-workflow.md` — 開発ワークフロー

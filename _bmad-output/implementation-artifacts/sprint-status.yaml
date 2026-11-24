@@ -7,7 +7,7 @@
 #       sprint_plan.py のパーサが使えず、テンプレートに従い手動生成した。
 
 generated: 11-24-2026 20:11
-last_updated: 11-24-2026 20:40
+last_updated: 11-24-2026 20:58
 project: STOCK-INVESTMENT-ANALYZER
 project_key: NOKEY
 tracking_system: file-system
@@ -20,9 +20,9 @@ development_status:
   epic-1-retrospective: done
 
   # エピック2: ドキュメントと実設定の整合性修正 (story 2 / CAP-3)
-  epic-2: backlog
-  2-1-documentation-consistency: backlog
-  epic-2-retrospective: optional
+  epic-2: done
+  2-1-documentation-consistency: done
+  epic-2-retrospective: done
 
   # エピック3: テスト実行の高速化 (story 3 / CAP-2)
   epic-3: backlog
