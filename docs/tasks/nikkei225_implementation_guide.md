@@ -36,9 +36,9 @@ yfinance から日経225インデックス（`^N225`）のデータを取得し�
    - `docs/architecture/diagrams/er.md` 内の `NIKKEI225_1D` 定義
    - `STOCKS_1D` との構造比較
 
-5. **テスト ファイル** - 動作確認済みの実装
-   - `work/test_nikkei225.py`: 期間指定ありの取得テスト
-   - `work/test_nikkei225_max_period.py`: max_period テスト
+5. **テスト ファイル** - 動作確認済みの実装テスト
+   - `tests/unit/services/data_synchronization/market_data/nikkei225/test_fetcher.py`: 期間指定（`max_period` 指定あり）で `yf.download` に `start` が渡されることの取得テスト
+   - `tests/unit/services/data_synchronization/market_data/nikkei225/test_fetcher.py`: `max_period` の入力検証テスト（0 / 負値は `ValueError`、`None` は `period="max"`、指定ありは `start` を渡す）
 
 ---
 
@@ -49,13 +49,13 @@ yfinance から日経225インデックス（`^N225`）のデータを取得し�
    - `STOCKS_1D` の symbol 別管理と異なり、Nikkei225 は symbol 不要
 
 2. **max_period パラメータの扱い**
-   - `max_period=None` → `yf.download("^N225")` で全利用可能データ取得
+   - `max_period=None` → `yf.download("^N225", period="max")` で全利用可能データを取得
    - `max_period=365` → 過去365日分を指定期間で取得
    - 0 または負の値の入力検証必須
 
 3. **タイムゾーン処理**
    - yfinance 返データが UTC か JST か確認し、DB は `DateTime(timezone=True)` で正確に記録
-   - `work/test_nikkei225_max_period.py` で確認済み
+   - `tests/unit/services/data_synchronization/market_data/nikkei225/test_converter.py` で確認済み（UTC→JST 変換）
 
 4. **yfinance API 制限**
    - バッチ実行時のレート制限対応（待機時間設定等）
@@ -81,6 +81,6 @@ yfinance から日経225インデックス（`^N225`）のデータを取得し�
 - **STOCK_PRICE Service との大きな違い**: 複数銘柄管理 vs. 単一インデックス管理
 - **インデックス層の独立性**: NIKKEI225_1D は他テーブルと FK 関連を持たない独立テーブル（ER 図参照）
 - **バッチの実行順序**: `runner.py` 内で `batch_fetch_stock_prices` の直後に実行予定
-- どんな挙動をするのかを確かめたファイルは以下です。
-    F:\TAKUMI\GitHub\STOCK-INVESTMENT-ANALYZER\work\test_nikkei225.py
-    F:\TAKUMI\GitHub\STOCK-INVESTMENT-ANALYZER\work\test_nikkei225_max_period.py
+- 挙動を確認した実装テストは以下です。
+    tests/unit/services/data_synchronization/market_data/nikkei225/test_fetcher.py
+    tests/unit/services/data_synchronization/market_data/nikkei225/test_converter.py

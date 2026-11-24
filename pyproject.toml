@@ -60,18 +60,11 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.black]
 line-length = 100
-# Exclude the development "work" directory from formatting checks
-exclude = '''/(
-    |\.git
-    |\.venv
-    |\work
-)'''
 
 [tool.isort]
 profile = "black"
 line_length = 100
-# Skip the development "work" directory from isort checks
-skip = [".git/",".venv/","work/"]
+skip = [".git/",".venv/"]
 
 [tool.mypy]
 python_version = "3.14"
