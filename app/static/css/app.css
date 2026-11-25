@@ -1,0 +1,267 @@
+/* ============================================================
+   STOCK INVESTMENT ANALYZER — 共通スタイル / デザイントークン
+   DESIGN.md frontmatter を :root CSS 変数として定義する。
+   Bootstrap 既定を継承し、差分のみ上書きする。
+   ============================================================ */
+
+:root {
+    /* colors */
+    --surface-base: #F7F8FA;
+    --surface-raised: #FFFFFF;
+    --surface-sunken: #EEF1F5;
+    --surface-nav: #1B2430;
+    --surface-hover: #E8F0F7;
+    --border-hairline: #D9DEE6;
+    --border-strong: #7A8698;
+    --ink-primary: #1B2430;
+    --ink-secondary: #4A5666;
+    --ink-muted: #5C6978;
+    --ink-inverse: #FFFFFF;
+    --ink-link: #2B5F8A;
+    --up: #0C6C4A;
+    --up-surface: #E8F5EE;
+    --down: #B42318;
+    --down-surface: #FDECEA;
+    --warning: #8A5A00;
+    --warning-surface: #FFF6E0;
+    --focus-ring: #163A57;
+    --focus-ring-on-fill: #FFFFFF;
+    --nav-focus-ring: #B9D6F2;
+    --nav-active-indicator: #B9D6F2;
+
+    /* typography */
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    --font-display-size: 28px;
+    --font-section-size: 18px;
+    --font-body-size: 14px;
+    --font-label-size: 12px;
+    --font-metric-size: 24px;
+    --font-number-table-size: 13px;
+
+    /* rounded */
+    --rounded-sm: 3px;
+    --rounded: 4px;
+    --rounded-md: 6px;
+    --rounded-lg: 8px;
+    --rounded-full: 9999px;
+
+    /* spacing — 4px 基準 */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+    --space-12: 48px;
+    --sidebar-width: 216px;
+    --header-height: 56px;
+    --gutter: 16px;
+    --row-height: 32px;
+    --focus-width: 2px;
+    --focus-offset: #FFFFFF;
+    --focus-offset-width: 2px;
+}
+
+/* ------------------------------------------------------------
+   画面シェル: 左固定ナビ (216px) ＋ 画面内ヘッダ (56px)
+   ------------------------------------------------------------ */
+html, body {
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: var(--surface-base);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--font-body-size);
+    line-height: 1.5;
+}
+
+.screen {
+    display: flex;
+    min-height: 100vh;
+    background: var(--surface-base);
+}
+
+.sidebar {
+    flex: 0 0 var(--sidebar-width);
+    width: var(--sidebar-width);
+    background: var(--surface-nav);
+    color: var(--ink-inverse);
+    padding: var(--space-4) 0;
+}
+
+.brand {
+    padding: 0 var(--space-5) var(--space-4);
+    font-size: var(--font-label-size);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--nav-active-indicator);
+}
+
+.sidebar ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.sidebar a.nav-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    color: var(--ink-inverse);
+    text-decoration: none;
+    font-size: var(--font-body-size);
+    border-left: 3px solid transparent; /* 現在地の細線（色に依存しない） */
+}
+
+.sidebar a.nav-link.active {
+    border-left-color: var(--nav-active-indicator);
+    font-weight: 600;
+}
+
+.sidebar a.nav-link:hover {
+    background: var(--surface-hover);
+}
+
+.screen-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.screen-header {
+    height: var(--header-height);
+    flex: 0 0 var(--header-height);
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: 0 var(--space-4);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.screen-header h1 {
+    margin: 0;
+    font-size: var(--font-display-size);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+
+.header-spacer {
+    flex: 1;
+}
+
+.header-meta {
+    color: var(--ink-secondary);
+    font-size: var(--font-label-size);
+    white-space: nowrap;
+}
+
+.screen-content {
+    padding: var(--gutter);
+}
+
+/* ------------------------------------------------------------
+   フォーカスリング
+   ライト面: #163A57 / ナビ面: #B9D6F2 / 塗りボタン上: #FFFFFF
+   2px 白オフセットを併記する。
+   Bootstrap の .nav-link:focus-visible / .btn:focus-visible (0-2-0) が
+   outline:0 を出すため、同じ詳細度以上のセレクタで完全に上書きする。
+   ------------------------------------------------------------ */
+/* :is() の引数に [tabindex]（属性セレクタ）を含めることで詳細度を 0-2-0 にし、
+   後読みの app.css が Bootstrap の .btn:focus-visible に競り勝つようにする。 */
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: var(--focus-width) solid var(--focus-ring);
+    outline-offset: var(--focus-offset-width);
+    box-shadow: 0 0 0 var(--focus-offset-width) var(--focus-offset);
+}
+
+.sidebar a.nav-link:focus-visible,
+.sidebar button:focus-visible,
+.sidebar [tabindex]:focus-visible {
+    outline-color: var(--nav-focus-ring);
+    box-shadow: 0 0 0 var(--focus-offset-width) var(--focus-offset);
+}
+
+.btn-primary:focus-visible,
+button.btn-primary:focus-visible,
+a.btn-primary:focus-visible {
+    outline-color: var(--focus-ring-on-fill);
+    outline-offset: calc(-1 * var(--focus-width));
+    box-shadow: inset 0 0 0 var(--focus-offset-width) var(--focus-offset);
+}
+
+/* ------------------------------------------------------------
+   数値: 等幅・右寄せ・固定小数、欠損は em dash
+   ------------------------------------------------------------ */
+.num,
+.metric {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    font-feature-settings: "tnum";
+}
+
+.metric {
+    font-size: var(--font-metric-size);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+}
+
+.num {
+    font-size: var(--font-number-table-size);
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: -0.01em;
+}
+
+.num[data-missing="true"],
+.metric[data-missing="true"] {
+    color: var(--ink-muted);
+}
+
+/* ------------------------------------------------------------
+   360px: ナビを上部横並びへ折りたたむ
+   ------------------------------------------------------------ */
+@media (max-width: 767px) {
+    .screen {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        flex: 0 0 auto;
+        width: 100%;
+        padding: var(--space-2) 0;
+    }
+
+    .brand {
+        padding: 0 var(--space-4) var(--space-2);
+    }
+
+    .sidebar ul {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+    }
+
+    .sidebar a.nav-link {
+        border-left: none;
+        border-bottom: 3px solid transparent;
+        padding: var(--space-2) var(--space-3);
+        white-space: nowrap;
+    }
+
+    .sidebar a.nav-link.active {
+        border-bottom-color: var(--nav-active-indicator);
+    }
+}

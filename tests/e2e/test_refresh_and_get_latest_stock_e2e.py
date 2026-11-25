@@ -1,19 +1,14 @@
-"""E2E: ビューのリフレッシュと最新株価取得の統合テスト.
+"""E2E: 最新株価ビューのデータ投入と取得の統合テスト.
 
-最小限の修正で linter の要件を満たす。
+旧 `POST /api/v1/views/refresh-latest-stocks` は削除済み。`latest_stocks_1d` は
+通常ビューのためリフレッシュ不要で、GET の JSON 契約のみを検証する。
 """
 
 # flake8: noqa
-import asyncio
-import time
-from typing import List
-
 import pytest
 
 from tests.e2e.utils import (
     assert_artifact_written,
-    fetch_stock_master_for_artifact,
-    run_async_safely,
     verify_stock_master_has_data,
     write_csv_artifact,
 )
@@ -22,7 +17,7 @@ from tests.e2e.utils import (
 pytestmark = pytest.mark.xdist_group("e2e")
 
 
-def test_setup_stock_master_for_refresh(client):
+def test_setup_stock_master_for_latest_stocks(client):
     """Setup: 株価取得用の stock_master データを投入する.
 
     手順:
@@ -49,50 +44,13 @@ def test_setup_stock_master_for_refresh(client):
     assert verify_stock_master_has_data(), "StockMaster データが投入されていません"
 
 
-def test_refresh_latest_stocks_triggers_api(client):
-    """API: POST /api/v1/views/refresh-latest-stocks を実行して確認.
-
-    手順:
-    1. 前提条件確認（stock_master と stock_price にデータが存在）
-    2. POST /api/v1/views/refresh-latest-stocks を呼び出す
-    3. レスポンス確認
-    """
-    # 前提条件確認: stock_master にデータが存在
-    if not verify_stock_master_has_data():
-        pytest.skip("StockMaster データが存在しません")
-
-    # 前提条件: symbols を取得して stock_price を投入
-    response = client.get("/api/v1/stock-master/symbols")
-    assert response.status_code == 200
-
-    data = response.json()
-    symbols = data.get("symbols") if isinstance(data, dict) else data
-
-    assert isinstance(symbols, list) and len(symbols) > 0, "symbols が取得できていません"
-
-    # 株価を取得
-    payload = {"symbols": symbols, "timeframe": "1d"}
-    response = client.post("/api/v1/stock-price/fetch", json=payload)
-
-    assert response.status_code == 200, f"Stock price fetch failed: {response.status_code}"
-
-    # ビューのリフレッシュをトリガー
+def test_refresh_route_removed_e2e(client):
+    """旧 POST /api/v1/views/refresh-latest-stocks は 404 になること."""
     response = client.post("/api/v1/views/refresh-latest-stocks")
-
-    # 入口確認: レスポンス
-    assert response.status_code == 200, f"Expected 200, got {response.status_code}"
-
-    try:
-        body = response.json()
-        assert (
-            body.get("status") == "completed"
-        ), f"Expected status=completed, got {body.get('status')}"
-    except Exception as e:
-        # レスポンスが JSON でない場合はスキップ
-        pass
+    assert response.status_code == 404
 
 
-def test_refresh_latest_stocks_saves_to_view(client):
+def test_get_latest_stocks_from_view(client):
     """Output: /api/v1/views/latest-stocks/{symbol} から最新データが取得できることを確認.
 
     手順:
@@ -113,6 +71,13 @@ def test_refresh_latest_stocks_saves_to_view(client):
     symbols = data.get("symbols") if isinstance(data, dict) else data
 
     assert isinstance(symbols, list) and len(symbols) > 0, "symbols が取得できていません"
+
+    # 株価データを投入（ビューはテーブルを直接参照するため refresh は不要）
+    payload = {"symbols": symbols, "timeframe": "1d"}
+    fetch_response = client.post("/api/v1/stock-price/fetch", json=payload)
+    assert (
+        fetch_response.status_code == 200
+    ), f"Stock price fetch failed: {fetch_response.status_code}"
 
     # 各銘柄の最新データを取得
     latest_stocks = []

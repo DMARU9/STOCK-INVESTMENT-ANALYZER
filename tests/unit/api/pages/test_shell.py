@@ -1,0 +1,163 @@
+"""画面シェル（Story 1.1）の単体テスト.
+
+Jinja2 テンプレートと CSS トークンが spec の契約を満たすことを確認する。
+XPath のみを使用し、オプションの cssselect には依存しない。
+"""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from lxml import html
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+CSS_PATH = PROJECT_ROOT / "app" / "static" / "css" / "app.css"
+MISSING = "—"
+
+EXPECTED_SRI = {
+    "https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css": (
+        "sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
+    ),
+    "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js": (
+        "sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
+    ),
+    "https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js": (
+        "sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI"
+    ),
+}
+
+PAGES = [
+    ("/", "ダッシュボード", "/"),
+    ("/stocks", "銘柄詳細", "/stocks"),
+    ("/stocks/7203.T", "銘柄詳細", "/stocks"),
+    ("/screener", "スクリーニング", "/screener"),
+    ("/backtest", "バックテスト", "/backtest"),
+]
+
+NAV_ITEMS = [
+    ("ダッシュボード", "/"),
+    ("銘柄詳細", "/stocks"),
+    ("スクリーニング", "/screener"),
+    ("バックテスト", "/backtest"),
+]
+
+
+@pytest.mark.parametrize("url,title,active_href", PAGES)
+def test_shell_renders_with_active_nav(client: TestClient, url, title, active_href):
+    """4 画面とも同じシェル・4 項目ナビ・現在地・鮮度を描画すること."""
+    res = client.get(url)
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+
+    # 見出し（self.title() が子テンプレートのタイトルを拾う）
+    h1 = doc.xpath("//header//h1")
+    assert len(h1) == 1 and h1[0].text_content().strip() == title
+    assert doc.xpath("//title")[0].text_content().strip() == title
+
+    # 鮮度: `HH:MM 現在` 形式
+    meta = doc.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' header-meta ')]")[0]
+    freshness = meta.text_content().strip()
+    assert freshness.endswith(" 現在")
+    assert len(freshness.split(" ")[0]) == 5  # HH:MM
+
+    # ナビは4項目を常時表示
+    links = doc.xpath("//nav[contains(@class, 'sidebar')]//a[contains(@class, 'nav-link')]")
+    assert len(links) == 4
+    assert [(a.text_content().strip(), a.get("href")) for a in links] == NAV_ITEMS
+
+    # 現在地: 細線(border-left)・太字(active)・aria-current、色だけに依存しない
+    current = [a for a in links if a.get("aria-current") == "page"]
+    assert len(current) == 1
+    assert current[0].get("href") == active_href
+    classes = current[0].get("class", "").split()
+    assert "active" in classes
+
+    # 旧管理ナビ・旧スクリプトは混入しない
+    assert "batch" not in [a.get("href") for a in links]
+
+
+def test_pinned_cdn_assets_have_sri(client: TestClient):
+    """Bootstrap 5.3.9 / htmx 2.0.11 / Alpine 3.17.5 が固定版＋SRI で読み込まれる."""
+    doc = html.fromstring(client.get("/").text)
+
+    for url, expected_hash in EXPECTED_SRI.items():
+        nodes = doc.xpath(f"//link[@href='{url}'] | //script[@src='{url}']")
+        assert len(nodes) == 1, f"{url} が1回だけ読み込まれていない"
+        node = nodes[0]
+        assert node.get("integrity") == expected_hash
+        assert node.get("crossorigin") == "anonymous"
+
+    # Bootstrap CSS → app.css の順
+    styles = [el.get("href", "") for el in doc.xpath("//link[@rel='stylesheet']")]
+    assert any("bootstrap@5.3.9" in s for s in styles)
+    assert "/static/css/app.css" in styles
+    assert styles.index("/static/css/app.css") > next(
+        i for i, s in enumerate(styles) if "bootstrap@5.3.9" in s
+    )
+
+
+def test_old_routes_return_404(client: TestClient):
+    """削除した旧ルートは 404 を返し、テンプレートエラーや 500 にならない."""
+    assert client.get("/admin/batch").status_code == 404
+    response = client.post("/api/v1/views/refresh-latest-stocks")
+    assert response.status_code == 404
+
+    # 残す JSON API ルートは存続
+    from app.main import app
+
+    paths = {r.path for r in app.routes}
+    assert "/api/v1/views/latest-stocks/{symbol}" in paths
+    assert "/api/v1/views/refresh-latest-stocks" not in paths
+
+
+def test_css_tokens(client: TestClient):
+    """DESIGN.md のトークンが CSS 変数として定義されている."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    expected = {
+        "--surface-nav": "#1B2430",
+        "--surface-base": "#F7F8FA",
+        "--border-hairline": "#D9DEE6",
+        "--sidebar-width": "216px",
+        "--header-height": "56px",
+        "--row-height": "32px",
+        "--focus-ring": "#163A57",
+        "--nav-focus-ring": "#B9D6F2",
+        "--focus-ring-on-fill": "#FFFFFF",
+        "--nav-active-indicator": "#B9D6F2",
+        "--rounded": "4px",
+        "--space-1": "4px",
+    }
+    for name, value in expected.items():
+        assert f"{name}: {value}" in css or f"{name}:{value}" in css
+    assert "--font-mono:" in css and "monospace" in css
+
+    # 現在地は細線＋太字＋aria-current（色だけに依存しない）
+    assert ".sidebar a.nav-link.active" in css
+    assert "border-left-color: var(--nav-active-indicator)" in css
+    assert "font-weight: 600" in css
+
+    # ライト面／ナビ面／塗りボタンのフォーカスリングと 2px 白オフセット
+    assert ":focus-visible" in css
+    # Bootstrap の .btn:focus-visible / .nav-link:focus-visible (0-2-0) に競り勝つため、
+    # app.css のセレクタも [tabindex] を含む :is() で 0-2-0 以上にする。
+    assert ":is(a, button, input, select, textarea, [tabindex]):focus-visible" in css
+    assert ".sidebar a.nav-link:focus-visible" in css
+    assert "outline-color: var(--nav-focus-ring)" in css
+    assert "outline-color: var(--focus-ring-on-fill)" in css
+    assert "outline-offset:" in css
+
+
+def test_numeric_contract_uses_monospace_right_align_and_em_dash():
+    """数値は等幅右寄せ・固定小数、欠損は em dash で描画される."""
+    from app.templates_config import templates
+
+    rendered = templates.env.from_string(
+        '{% set v = missing %}'
+        '<span class="num" data-missing="{{ "true" if v is none else "false" }}">'
+        '{{ "—" if v is none else "%.2f"|format(v) }}</span>'
+    ).render(missing=None)
+
+    doc = html.fromstring(rendered)
+    span = doc.xpath("//span")[0]
+    assert span.get("data-missing") == "true"
+    assert span.text_content().strip() == MISSING

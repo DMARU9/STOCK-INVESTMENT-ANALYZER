@@ -5,7 +5,7 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -159,15 +159,10 @@ except ImportError:
     # モジュール未検出（ImportError）の場合は無視します。
     pass
 
-# 管理画面ルーターの登録
-try:
-    from app.api.admin import batch
+# 画面シェルのページルータを登録
+from app.api.pages import router as pages_router  # noqa: E402
 
-    router: APIRouter = batch.router
-    app.include_router(router)
-except ImportError:
-    # 管理画面が未実装の場合は無視
-    pass
+app.include_router(pages_router)
 
 
 if __name__ == "__main__":

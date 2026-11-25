@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title or '銘柄詳細' }}{% endblock %}
+
+{% block content %}
+{# スケルトンのみ。データウィジェットは後続 Story で実装する。 #}
+<section class="screen-placeholder" aria-label="{{ page_title or '銘柄詳細' }}"></section>
+{% endblock %}

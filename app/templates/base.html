@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}STOCK INVESTMENT ANALYZER{% endblock %}</title>
+
+    {# バージョン固定＋SRI の CDN アセット。読み込み順: Bootstrap CSS → app.css。#}
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
+          integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
+          crossorigin="anonymous">
+    <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+    <div class="screen">
+        <nav class="sidebar" aria-label="メインナビゲーション">
+            <div class="brand">STOCK INVESTMENT ANALYZER</div>
+            <ul>
+                <li><a href="/" class="nav-link{% if active_nav == 'dashboard' %} active{% endif %}"
+                       {% if active_nav == 'dashboard' %}aria-current="page"{% endif %}>ダッシュボード</a></li>
+                <li><a href="/stocks" class="nav-link{% if active_nav == 'stocks' %} active{% endif %}"
+                       {% if active_nav == 'stocks' %}aria-current="page"{% endif %}>銘柄詳細</a></li>
+                <li><a href="/screener" class="nav-link{% if active_nav == 'screening' %} active{% endif %}"
+                       {% if active_nav == 'screening' %}aria-current="page"{% endif %}>スクリーニング</a></li>
+                <li><a href="/backtest" class="nav-link{% if active_nav == 'backtest' %} active{% endif %}"
+                       {% if active_nav == 'backtest' %}aria-current="page"{% endif %}>バックテスト</a></li>
+            </ul>
+        </nav>
+
+        <div class="screen-main">
+            <header class="screen-header">
+                <h1>{{ self.title() }}</h1>
+                <span class="header-spacer"></span>
+                <span class="header-meta">{{ freshness or '00:00' }} 現在</span>
+            </header>
+            <main class="screen-content">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    {# 読み込み順: htmx → Alpine → app.js（画面ローカル JS のブートストラップ）。 #}
+    <script src="https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js"
+            integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
+            crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js"
+            integrity="sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI"
+            crossorigin="anonymous" defer></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
