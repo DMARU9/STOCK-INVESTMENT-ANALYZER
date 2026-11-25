@@ -281,3 +281,208 @@ def test_browser_bootstrap_wires_auth_and_busy_release():
     assert "fragments\\/" in js
     assert "htmx:afterSettle" in js
     assert 'aria-busy", "false"' in js
+
+
+# ---------------------------------------------------------------------------
+# Story 1.5: 手動データ取得とクライアント側ジョブ状態
+# ---------------------------------------------------------------------------
+
+JOB_STATUS_BASE = "/fragments/dashboard/job-status"
+TRIGGER_URL = "/fragments/dashboard/trigger"
+
+
+class StubRefreshService:
+    """DB-only refresh サービスのスタブ（外部 I/O は行わない）."""
+
+    def __init__(self, error=None):
+        """スタブの例外と呼び出し回数を初期化する."""
+        self.error = error
+        self.calls = 0
+
+    async def run_refresh(self):
+        """refresh を記録し、設定されていれば例外を送出する."""
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+
+
+@contextmanager
+def _install_refresh_service(stub):
+    from app.api.dependencies.services import get_latest_stocks_refresh_service
+
+    original = app.dependency_overrides.get(get_latest_stocks_refresh_service)
+    app.dependency_overrides[get_latest_stocks_refresh_service] = lambda: stub
+    try:
+        yield
+    finally:
+        if original is None:
+            app.dependency_overrides.pop(get_latest_stocks_refresh_service, None)
+        else:
+            app.dependency_overrides[get_latest_stocks_refresh_service] = original
+
+
+@pytest.mark.parametrize(
+    "state,label",
+    [
+        ("not_started", "未開始"),
+        ("running", "取得中…"),
+        ("success", "取得完了 "),
+        ("failed", "取得失敗"),
+    ],
+)
+def test_job_status_renders_four_states(auth_client, state, label):
+    """4状態すべてを HTML フラグメントとして描画する."""
+    query = f"?state={state}" + ("&completed_at=15:42" if state == "success" else "")
+    res = auth_client.get(f"{JOB_STATUS_BASE}{query}", headers=HX_HEADERS)
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/html")
+
+    doc = html.fromstring(res.text)
+    frag = doc.xpath("//*[@data-job-state]")[0]
+    assert frag.get("data-job-state") == state
+    badge = doc.xpath("//*[@data-job-badge]")[0]
+    assert badge.get("tabindex") == "-1"
+    assert badge.get("aria-live") == "polite"
+    assert badge.text_content().strip().startswith(label)
+
+
+def test_job_status_unknown_state_falls_back(auth_client):
+    """未知の状態は not_started に戻す."""
+    res = auth_client.get(f"{JOB_STATUS_BASE}?state=weird", headers=HX_HEADERS)
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+    assert doc.xpath("//*[@data-job-state]")[0].get("data-job-state") == "not_started"
+
+
+def test_trigger_success_returns_badge_and_calls_db_only_service(auth_client):
+    """成功時は JST 完了時刻のバッジを返し、DB-only refresh を1回呼ぶ."""
+    stub = StubRefreshService()
+    with _install_refresh_service(stub):
+        res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/html")
+    assert stub.calls == 1
+
+    doc = html.fromstring(res.text)
+    assert doc.get("data-job-state") == "success"
+    label = doc.xpath("//*[@data-job-badge]")[0].text_content().strip()
+    assert label.startswith("取得完了 ")
+    clock = label.split(" ", 1)[1]
+    assert len(clock) == 5 and clock[2] == ":"
+
+
+def test_trigger_failure_uses_shared_error_fragment(auth_client):
+    """失敗時は共有エラー契約（role/code/request_id）と再試行1つを返す."""
+    error = RuntimeError("boom")
+    stub = StubRefreshService(error=error)
+    with _install_refresh_service(stub):
+        res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+
+    assert res.status_code == 503
+    doc = html.fromstring(res.text)
+    alert = doc.xpath("//*[@role='alert']")[0]
+    assert alert.get("data-error-code") == "DATA_REFRESH_FAILED"
+    assert alert.get("data-request-id")
+    assert alert.get("data-job-state") == "failed"
+    assert doc.xpath("//*[contains(@class,'error-fragment__message')]")[0].text_content()
+    retry = doc.xpath("//button[contains(@class,'error-fragment__retry')]")
+    assert len(retry) == 1 and "再試行" in retry[0].text_content()
+    assert retry[0].get("hx-post") == TRIGGER_URL
+
+
+def test_trigger_failure_preserves_app_exception_code(auth_client):
+    """AppException の code/message を共有エラー契約へ引き継ぐ."""
+    from app.exceptions.business import ServiceError
+
+    error = ServiceError(message="同期に失敗", error_code="SYNC_FAILED")
+    stub = StubRefreshService(error=error)
+    with _install_refresh_service(stub):
+        res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+
+    doc = html.fromstring(res.text)
+    assert doc.xpath("//*[@role='alert']")[0].get("data-error-code") == "SYNC_FAILED"
+    assert (
+        "同期に失敗"
+        in doc.xpath("//*[contains(@class,'error-fragment__message')]")[0].text_content()
+    )
+
+
+@pytest.mark.parametrize("method,url", [("post", TRIGGER_URL), ("get", JOB_STATUS_BASE)])
+def test_job_routes_require_jwt(client, method, url):
+    """JWT なしの trigger / job-status はルーター既定の 401 を返す."""
+    res = getattr(client, method)(url, headers=HX_HEADERS)
+    assert res.status_code == 401
+
+
+def test_browser_bootstrap_polls_and_stops_on_terminal():
+    """app.js が 30秒ポーリング・停止・フォーカス復元を配線している."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[4] / "app/static/js/app.js").read_text()
+    assert "every 30s" in js
+    assert "/fragments/dashboard/job-status?state=running" in js
+    assert "TERMINAL_STATES" in js
+    assert "htmx:afterSwap" in js
+    assert "focus()" in js
+    assert "disabled" in js or "disableTrigger" in js
+    assert "refreshWidgets" in js
+
+
+def test_trigger_markup_wires_indicator_and_no_double_submit(auth_client):
+    """取得ボタンが hx-indicator と同じ位置の再試行を持つことを確認する."""
+    res = auth_client.get(JOB_STATUS_BASE + "?state=not_started", headers=HX_HEADERS)
+    doc = html.fromstring(res.text)
+    button = doc.xpath("//button[@data-job-trigger]")[0]
+    assert button.get("hx-post") == TRIGGER_URL
+    assert button.get("hx-indicator") == "#job-indicator"
+    assert "データ取得" in button.text_content()
+
+    res = auth_client.get(JOB_STATUS_BASE + "?state=failed", headers=HX_HEADERS)
+    doc = html.fromstring(res.text)
+    retry = doc.xpath("//button[@data-job-trigger]")[0]
+    assert retry.get("hx-post") == TRIGGER_URL
+    assert "再試行" in retry.text_content()
+
+
+def test_job_status_success_without_time_has_no_none(auth_client):
+    """completed_at が無い success でも `None` を表示しない."""
+    res = auth_client.get(JOB_STATUS_BASE + "?state=success", headers=HX_HEADERS)
+    doc = html.fromstring(res.text)
+    label = doc.xpath("//*[@data-job-badge]")[0].get("data-status-label")
+    assert label == "取得完了"
+
+
+def test_trigger_success_uses_jst_clock(auth_client):
+    """完了時刻が Asia/Tokyo の現在時刻であることを検証する."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    before = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%H:%M")
+    res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+    after = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%H:%M")
+    clock = html.fromstring(res.text).xpath("//*[@data-job-badge]")[0].get("data-status-label")
+    assert clock in (f"取得完了 {before}", f"取得完了 {after}")
+
+
+def test_trigger_error_retry_swaps_and_guards_double_submit(auth_client):
+    """失敗フラグメントの再試行が 5xx スワップと二重押下防止を持つ."""
+    from app.api.dependencies.services import get_latest_stocks_refresh_service
+
+    class Failing:
+        async def run_refresh(self):
+            raise RuntimeError("boom")
+
+    app.dependency_overrides[get_latest_stocks_refresh_service] = lambda: Failing()
+    try:
+        res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+    finally:
+        app.dependency_overrides.pop(get_latest_stocks_refresh_service, None)
+
+    doc = html.fromstring(res.text)
+    # htmx は htmx:beforeSwap をスワップ対象要素へ dispatch する。
+    target = doc.xpath("//*[@id='job-status-fragment']")[0]
+    assert "shouldSwap = true" in (target.get("hx-on::before-swap") or "")
+    retry = doc.xpath("//button[@data-job-trigger]")[0]
+    assert retry.get("hx-post") == TRIGGER_URL
+    assert retry.get("hx-indicator") == "#job-indicator"

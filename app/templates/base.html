@@ -33,6 +33,12 @@
                 <h1>{{ self.title() }}</h1>
                 <span class="header-spacer"></span>
                 <span class="header-meta">{% if freshness.has_data %}{{ freshness.time }}{% if freshness.failed %} 最終成功{% else %} 現在{% endif %}{% endif %}</span>
+                {# Story 1.5: 手動トリガとクライアント側ジョブ状態のマウント点。#}
+                {# 初期状態は「未開始」。サーバ側ジョブ永続化は行わない。#}
+                <div class="job-status" data-job-status>
+                    {% include "partials/dashboard/job_status.html" with context %}
+                </div>
+                <span class="job-indicator hx-indicator" id="job-indicator" aria-hidden="true">取得中…</span>
             </header>
             <main class="screen-content">
                 {% block content %}{% endblock %}

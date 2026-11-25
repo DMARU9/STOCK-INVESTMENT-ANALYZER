@@ -2,17 +2,23 @@
 {# EXPERIENCE.md 規定: role="alert" / code / message / request_id / アイコン / 再試行ボタン1つ。#}
 {# tabindex="-1" で htmx 差し替え後の focus 権限者にできるようにする。#}
 <div class="error-banner error-fragment" role="alert" aria-live="assertive" tabindex="-1"
+     {% if refresh_failed %}id="job-status-fragment" data-job-state="failed"
+     hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"{% endif %}
      data-error-code="{{ code }}" data-request-id="{{ request_id }}">
     <span class="error-fragment__icon" aria-hidden="true">&#9888;</span>
     <div class="error-fragment__body">
+        {% if refresh_failed %}<p class="error-fragment__status" role="status">取得失敗</p>{% endif %}
         <p class="error-fragment__message">{{ message }}</p>
         <p class="error-fragment__meta">
             <span class="error-fragment__code">エラーコード: <code>{{ code }}</code></span>
             <span class="error-fragment__request-id">リクエストID: <code>{{ request_id }}</code></span>
         </p>
         <button type="button" class="btn btn-secondary btn-sm error-fragment__retry"
-                {% if retry_url %}hx-get="{{ retry_url }}"{% endif %}
-                hx-target="closest .error-fragment" hx-swap="outerHTML"
+                {% if retry_url %}hx-{{ retry_method|default('get') }}="{{ retry_url }}"{% endif %}
+                hx-target="{% if retry_target %}{{ retry_target }}{% else %}closest .error-fragment{% endif %}" hx-swap="outerHTML"
+                {% if refresh_failed %}
+                data-job-trigger hx-indicator="#job-indicator"
+                {% endif %}
                 onclick="{% if hx_requested %}if (typeof htmx !== 'undefined') return; {% endif %}location.reload()">
             再試行
         </button>

@@ -145,3 +145,13 @@ def test_request_id_shared_between_handlers():
     assert request_id.startswith("req-")
     assert request_id in first_body
     assert request_id in second_body
+
+
+def test_generic_error_retry_keeps_get_and_closest_target(auth_client: TestClient):
+    """通常のエラー再試行は hx-get / closest .error-fragment を維持する."""
+    response = auth_client.get(FRAGMENT_URL, params={"force_error": "app"}, headers=HX_HEADERS)
+    doc = html.fromstring(response.text)
+    retry = doc.xpath("//button[contains(@class,'error-fragment__retry')]")[0]
+    assert retry.get("hx-get") == FRAGMENT_URL
+    assert retry.get("hx-target") == "closest .error-fragment"
+    assert not retry.get("hx-post")

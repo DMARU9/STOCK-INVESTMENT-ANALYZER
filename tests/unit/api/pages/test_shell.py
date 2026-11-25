@@ -212,3 +212,30 @@ def test_dashboard_initial_html_has_no_shift_skeleton(client: TestClient):
     assert ".skeleton" in css
     assert "animation: none" in css
     assert ".empty-state" in css
+
+
+def test_dashboard_header_hosts_job_trigger_and_badge(client: TestClient):
+    """ヘッダに取得ボタンとタブフォーカス可能なステータスバッジが載る."""
+    res = client.get("/")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+
+    header = doc.xpath("//header")[0]
+    trigger = header.xpath(".//button[@data-job-trigger]")
+    assert len(trigger) == 1
+    assert "データ取得" in trigger[0].text_content()
+
+    badge = header.xpath(".//*[@data-job-badge]")[0]
+    assert badge.get("tabindex") == "-1"
+    assert badge.get("aria-live") == "polite"
+    assert badge.text_content().strip() == "未開始"
+
+    indicator = header.xpath(".//*[@id='job-indicator']")[0]
+    assert "取得中" in indicator.text_content()
+
+
+def test_trigger_does_not_change_widget_count(client: TestClient):
+    """トリガをヘッダへ置き、4 widget カウントを壊さない."""
+    doc = html.fromstring(client.get("/").text)
+    cards = doc.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' widget-card ')]")
+    assert len(cards) == 4

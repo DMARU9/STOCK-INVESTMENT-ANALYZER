@@ -80,3 +80,18 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
   summary: skip-to-content リンクと共通数値フォーマッタが未実装
   evidence: Story 1.1 の deferred-work に記録済み。Story 1.4 のintent外のため委ねる。
+
+## Story 1.5
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-manual-trigger.md`
+  summary: JS 状態機械の実 DOM 実行テスト（Node/jsdom）が未導入
+  evidence: 文字列アサーション＋`node --check`＋手動ブラウザ確認のみ。CI に Node/jsdom を追加すると新規ツール依存が増えるため、最終検証 agent の Node プローブで代替。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-manual-trigger.md`
+  summary: 成功時の widget 再取得が htmx.ajax と load trigger の両方から走り得る
+  evidence: 観測上の二重取得は CLS 0／Story 1.4 の計測を壊さないが、正式な排他制御は未設計。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-manual-trigger.md`
+  summary: 360px ヘッダの実寸レイアウト検証が自動化されていない
+  evidence: CSS に media query を追加済みだが、実ブラウザでの寸法計測は Story 1.4 の手動計測に委ねる。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-manual-trigger.md`
+  summary: `refreshWidgets()` の完了で `settled` が増加するだけで再描画時に `aria-busy` が再設定されない
+  evidence: 初期4 widget の解除契約は維持。複数回の同期に伴う再 busy 表示は未対応。
