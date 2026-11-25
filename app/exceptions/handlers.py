@@ -10,12 +10,17 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Request, status
-from fastapi.exceptions import HTTPException, RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from starlette.exceptions import HTTPException
 
 from app.exceptions.base import AppException
+from app.templates_config import templates
 
 logger = logging.getLogger(__name__)
+
+FRAGMENTS_PREFIX = "/fragments"
+API_V1_PREFIX = "/api/v1"
 
 
 def generate_request_id() -> str:
@@ -57,26 +62,136 @@ def create_error_response(
     }
 
 
-async def app_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+def _get_request_path(request: Request) -> str:
+    """リクエストパスを安全に取得する（モックリクエストにも対応）.
+
+    Args:
+        request (Request): FastAPIリクエストオブジェクト
+
+    Returns:
+        str: リクエストパス。取得できない場合は空文字列。
+    """
+    url = getattr(request, "url", None)
+    return getattr(url, "path", "") or ""
+
+
+def _is_fragment_request(request: Request) -> bool:
+    """エラーを HTML フラグメントとして描画すべきリクエストか判定する.
+
+    パスが ``/fragments/*`` の場合のみ True を返す。``/api/v1/*`` は
+    ``HX-Request`` ヘッダの有無にかかわらず常に JSON 経路として扱う。
+
+    Args:
+        request (Request): FastAPIリクエストオブジェクト
+
+    Returns:
+        bool: フラグメント経路なら True
+    """
+    path = _get_request_path(request)
+    if path.startswith(API_V1_PREFIX + "/") or path == API_V1_PREFIX:
+        return False
+    return path.startswith(FRAGMENTS_PREFIX + "/") or path == FRAGMENTS_PREFIX
+
+
+def _get_or_create_request_id(request: Request) -> str:
+    """同一リクエスト内で共有する request_id を取得（または生成）する.
+
+    ハンドラ間・JSON/HTML 分岐間で id を揃えるため ``request.state`` に保存する。
+    モックリクエストや state の型が不正な場合も安全に動作する。
+
+    Args:
+        request (Request): FastAPIリクエストオブジェクト
+
+    Returns:
+        str: 共有された、または新規生成されたリクエストID
+    """
+    state = getattr(request, "state", None)
+    shared = getattr(state, "sia_request_id", None)
+    if isinstance(shared, str):
+        return shared
+    request_id = generate_request_id()
+    if state is not None:
+        try:
+            state.sia_request_id = request_id
+        except (AttributeError, TypeError):
+            pass
+    return request_id
+
+
+def _render_fragment_error(
+    request: Request,
+    status_code: int,
+    error_code: str,
+    message: str,
+    request_id: str,
+    headers: dict[str, str] | None = None,
+) -> HTMLResponse:
+    """`partials/error.html` を描画して HTML エラーレスポンスを返す.
+
+    JSON envelope と同じ code/message/request_id をテンプレートへ渡す。
+
+    Args:
+        request (Request): FastAPIリクエストオブジェクト
+        status_code (int): 元の例外が持つ HTTP ステータスコード
+        error_code (str): エラーコード
+        message (str): エラーメッセージ
+        request_id (str): 共有リクエストID
+        headers (Optional[dict[str, str]]): 元の例外から引き継ぐヘッダ
+
+    Returns:
+        HTMLResponse: エラーフラグメントのレスポンス
+    """
+    envelope = create_error_response(error_code, message, request_id=request_id)
+    hx_requested = str(getattr(request, "headers", {}).get("HX-Request", "")).lower() == "true"
+    return templates.TemplateResponse(
+        request,
+        "partials/error.html",
+        {
+            "code": envelope["error"]["code"],
+            "message": envelope["error"]["message"],
+            "request_id": envelope["meta"]["request_id"],
+            "hx_requested": hx_requested,
+            "retry_url": _get_request_path(request),
+        },
+        status_code=status_code,
+        headers=headers,
+    )
+
+
+async def app_exception_handler(request: Request, exc: Exception) -> Response:
     """`AppException`（カスタム例外）を処理して統一レスポンスを返すハンドラ.
+
+    ``/fragments/*`` 経路のみ HTML エラーフラグメントを返し、
+    ``/api/v1/*`` と通常ページは既存の JSON envelope を維持する。
 
     Args:
         request (Request): FastAPIリクエストオブジェクト
         exc (Exception): `AppException` または派生例外のインスタンス
 
     Returns:
-        JSONResponse: 統一フォーマットのエラーレスポンス
+        Response: 統一フォーマットのエラーレスポンス
     """
-    request_id = generate_request_id()
+    request_id = _get_or_create_request_id(request)
 
     # 型チェック
     if not isinstance(exc, AppException):
         # 本ハンドラはAppException専用。異なる型の場合は一般ハンドラ相当で応答
+        error_code = "INTERNAL_SERVER_ERROR"
+        message = str(exc) or "Unexpected exception"
+        if _is_fragment_request(request):
+            return _render_fragment_error(
+                request,
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error_code,
+                message,
+                request_id,
+            )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=create_error_response(
-                error_code="INTERNAL_SERVER_ERROR",
-                message=str(exc) or "Unexpected exception",
+                error_code=error_code,
+                message=message,
+                request_id=request_id,
             ),
         )
 
@@ -104,6 +219,15 @@ async def app_exception_handler(request: Request, exc: Exception) -> JSONRespons
             exc_info=exc.original_error,
         )
 
+    if _is_fragment_request(request):
+        return _render_fragment_error(
+            request,
+            exc.status_code,
+            exc.error_code,
+            exc.message,
+            request_id,
+        )
+
     return JSONResponse(
         status_code=exc.status_code,
         content=create_error_response(
@@ -115,25 +239,39 @@ async def app_exception_handler(request: Request, exc: Exception) -> JSONRespons
     )
 
 
-async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: Exception) -> Response:
     """`HTTPException` を処理して統一レスポンスを返すハンドラ.
+
+    ``/fragments/*`` 経路のみ HTML エラーフラグメントを返し、
+    ``/api/v1/*`` と通常ページは既存の JSON envelope を維持する。
 
     Args:
         request (Request): FastAPIリクエストオブジェクト
         exc (Exception): `HTTPException` のインスタンス
 
     Returns:
-        JSONResponse: 統一フォーマットのエラーレスポンス
+        Response: 統一フォーマットのエラーレスポンス
     """
-    request_id = generate_request_id()
+    request_id = _get_or_create_request_id(request)
 
     # 型チェック
     if not isinstance(exc, HTTPException):
+        error_code = "INTERNAL_SERVER_ERROR"
+        message = str(exc) or "Unexpected exception"
+        if _is_fragment_request(request):
+            return _render_fragment_error(
+                request,
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error_code,
+                message,
+                request_id,
+            )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=create_error_response(
-                error_code="INTERNAL_SERVER_ERROR",
-                message=str(exc) or "Unexpected exception",
+                error_code=error_code,
+                message=message,
+                request_id=request_id,
             ),
         )
 
@@ -170,6 +308,22 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
         message = str(exc.detail)
         details = {}
 
+    if _is_fragment_request(request):
+        # HTML ボディの Content-Type / Content-Length を上書きされないよう除外する。
+        headers = {
+            k: v
+            for k, v in (exc.headers or {}).items()
+            if k.lower() not in {"content-type", "content-length"}
+        }
+        return _render_fragment_error(
+            request,
+            exc.status_code,
+            error_code,
+            message,
+            request_id,
+            headers=headers,
+        )
+
     return JSONResponse(
         status_code=exc.status_code,
         content=create_error_response(
@@ -181,27 +335,41 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
     )
 
 
-async def validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+async def validation_exception_handler(request: Request, exc: Exception) -> Response:
     """`RequestValidationError` を整形して返すハンドラ.
+
+    ``/fragments/*`` 経路のみ HTML エラーフラグメントを返し、
+    ``/api/v1/*`` と通常ページは既存の JSON envelope を維持する。
 
     Args:
         request (Request): FastAPIリクエストオブジェクト
         exc (Exception): `RequestValidationError` のインスタンス
 
     Returns:
-        JSONResponse: 統一フォーマットのエラーレスポンス（バリデーション詳細含む）
+        Response: 統一フォーマットのエラーレスポンス（バリデーション詳細含む）
     """
+    request_id = _get_or_create_request_id(request)
+
     # 型チェック
     if not isinstance(exc, RequestValidationError):
+        error_code = "BAD_REQUEST"
+        message = str(exc) or "Bad request"
+        if _is_fragment_request(request):
+            return _render_fragment_error(
+                request,
+                status.HTTP_400_BAD_REQUEST,
+                error_code,
+                message,
+                request_id,
+            )
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=create_error_response(
-                error_code="BAD_REQUEST",
-                message=str(exc) or "Bad request",
+                error_code=error_code,
+                message=message,
+                request_id=request_id,
             ),
         )
-
-    request_id = generate_request_id()
 
     # バリデーションエラーの詳細を整形
     validation_errors = []
@@ -227,6 +395,15 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         },
     )
 
+    if _is_fragment_request(request):
+        return _render_fragment_error(
+            request,
+            status.HTTP_400_BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Request validation failed",
+            request_id,
+        )
+
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content=create_error_response(
@@ -238,17 +415,21 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
     )
 
 
-async def general_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+async def general_exception_handler(request: Request, exc: Exception) -> Response:
     """予期しない例外をキャッチして統一レスポンスを返す汎用ハンドラ.
+
+    ``/fragments/*`` 経路のみ HTML エラーフラグメントを返し、
+    ``/api/v1/*`` と通常ページは既存の JSON envelope を維持する。
+    本番環境ではスタックトレースや例外メッセージを露出しない。
 
     Args:
         request (Request): FastAPIリクエストオブジェクト
         exc (Exception): 発生した例外オブジェクト
 
     Returns:
-        JSONResponse: 統一フォーマットのエラーレスポンス
+        Response: 統一フォーマットのエラーレスポンス
     """
-    request_id = generate_request_id()
+    request_id = _get_or_create_request_id(request)
 
     # 詳細なエラーログを出力
     logger.critical(
@@ -278,15 +459,25 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     if debug_mode:
         response_details["traceback"] = traceback.format_exc()
 
+    error_code = "INTERNAL_SERVER_ERROR"
+    message = (
+        "An unexpected error occurred" if not debug_mode else str(exc) or "Unexpected exception"
+    )
+
+    if _is_fragment_request(request):
+        return _render_fragment_error(
+            request,
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            error_code,
+            message,
+            request_id,
+        )
+
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=create_error_response(
-            error_code="INTERNAL_SERVER_ERROR",
-            message=(
-                "An unexpected error occurred"
-                if not debug_mode
-                else str(exc) or "Unexpected exception"
-            ),
+            error_code=error_code,
+            message=message,
             details=response_details,
             request_id=request_id,
         ),

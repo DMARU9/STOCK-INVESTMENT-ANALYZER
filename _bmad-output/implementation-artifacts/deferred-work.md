@@ -29,3 +29,15 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-screen-shell.md`
   summary: E2E が非 200 の GET を黙って無視し、複数銘柄の検証が `>1` と弱い
   evidence: `tests/e2e/test_refresh_and_get_latest_stock_e2e.py:82-91`。setup で5銘柄投入するが、response.status_code == 200 のものだけを数える。E2E は実 API を使用し CI の unit スイートでは実行されないため、後続の E2E 安定化タスクで対応する。
+
+## Story 1.2
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-2-fragment-json-error-contract.md`
+  summary: htmx 2.x の 4xx/5xx responseHandling、認証ヘッダ注入、フラグメント差し替え後の focus 復元が未配線
+  evidence: `app/static/js/app.js` と `app/templates/base.html` に hx-* 属性／JS hook が無い。Story 1.2 はサーバ側エラー契約のみが目的で、実際のウィジェット配線は Story 1.4 以降で行う。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-2-fragment-json-error-contract.md`
+  summary: root_path 配下で `/fragments/*` 判定が壊れる／retry_url が query を落とす
+  evidence: `_get_request_path()` が `request.url.path` を使用。本プロジェクトのデプロイ前提は repo-root 起動で root_path は空。query 依存のフラグメントも現状なし。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-2-fragment-json-error-contract.md`
+  summary: request_id の共有が real Request 経由で未検証
+  evidence: live probe で 401 に id を確認済み。handler 直接テストで helper を検証しており、追加の real-request テストの価値は低い。

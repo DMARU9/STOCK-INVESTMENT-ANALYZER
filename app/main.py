@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.exceptions import (
     AppException,
@@ -132,6 +133,13 @@ app.add_exception_handler(
     HTTPException,
     http_exception_handler,
 )
+# Starlette の HTTPException（未登録パスの 404 / メソッド不一致の 405 等）も
+# フラグメント経路では HTML エラーとして描画する。FastAPI 版はサブクラスなので
+# 同じハンドラを共有できる。
+app.add_exception_handler(
+    StarletteHTTPException,
+    http_exception_handler,
+)
 app.add_exception_handler(
     RequestValidationError,
     validation_exception_handler,
@@ -159,10 +167,15 @@ except ImportError:
     # モジュール未検出（ImportError）の場合は無視します。
     pass
 
-# 画面シェルのページルータを登録
+# 画面シェルのページルータを登録（JWT は付与しない）
 from app.api.pages import router as pages_router  # noqa: E402
 
 app.include_router(pages_router)
+
+# HTML フラグメント経路を登録（JWT 適用・response_model 対象外）
+from app.api.fragments.router import router as fragments_router  # noqa: E402
+
+app.include_router(fragments_router)
 
 
 if __name__ == "__main__":

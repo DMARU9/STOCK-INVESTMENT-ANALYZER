@@ -265,3 +265,61 @@ a.btn-primary:focus-visible {
         border-bottom-color: var(--nav-active-indicator);
     }
 }
+
+/* ------------------------------------------------------------
+   エラーフラグメント（Story 1.2）
+   部分差し替えで画面全体を止めない。中立な surface と十分なコントラスト。
+   ------------------------------------------------------------ */
+.error-banner,
+.error-fragment {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--down);
+    border-radius: var(--rounded-md);
+    background: var(--down-surface);
+    color: var(--ink-primary);
+}
+
+.error-fragment__icon {
+    flex: 0 0 auto;
+    color: var(--down);
+    font-size: var(--font-section-size);
+    line-height: 1.2;
+}
+
+.error-fragment__body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.error-fragment__message {
+    margin: 0 0 var(--space-2);
+    font-size: var(--font-body-size);
+    font-weight: 600;
+}
+
+.error-fragment__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    margin: 0 0 var(--space-3);
+    font-size: var(--font-label-size);
+    color: var(--ink-secondary);
+}
+
+.error-fragment__meta code {
+    font-family: var(--font-mono);
+}
+
+.error-fragment__retry {
+    /* Bootstrap の .btn に上書きされないようトークン色を指定 */
+    color: var(--down);
+    border-color: var(--down);
+}
+
+.fragment-placeholder {
+    padding: var(--space-4);
+    color: var(--ink-muted);
+    font-size: var(--font-body-size);
+}

@@ -18,9 +18,13 @@ from app.exceptions.handlers import (
 
 
 def create_mock_request(path: str, method: str, app: object | None = None):
-    """Create a lightweight mock Request object for tests."""
+    """Create a lightweight mock Request object for tests.
+
+    Story 1.2: handlers now defensively read ``headers``/``state``; provide both
+    so the HTML/JSON path branching can be exercised with lightweight mocks.
+    """
     url = SimpleNamespace(path=path)
-    ns = SimpleNamespace(url=url, method=method)
+    ns = SimpleNamespace(url=url, method=method, headers={}, state=SimpleNamespace())
     if app is not None:
         ns.app = app
     return ns
@@ -295,3 +299,122 @@ class TestAppExceptionHandlerExtended:
         assert response.status_code == 500
         body = response.body.decode()
         assert "INTERNAL_SERVER_ERROR" in body
+
+
+@pytest.mark.asyncio
+class TestErrorPathBranching:
+    """Story 1.2: 要求パスに基づく HTML/JSON 分岐の直接検証."""
+
+    @staticmethod
+    def _request(path):
+        request = create_mock_request(path, "GET")
+        request.headers["HX-Request"] = "true"
+        return request
+
+    async def test_fragment_app_exception_renders_html(self):
+        """/fragments/* の AppException は HTML フラグメントを返す."""
+        request = self._request("/fragments/dashboard/placeholder")
+        exc = AppException(
+            message="Flag fragment failure",
+            error_code="FRAGMENT_TEST_ERROR",
+            status_code=500,
+        )
+        response = await app_exception_handler(request, exc)
+        assert response.status_code == 500
+        assert response.media_type == "text/html"
+        body = response.body.decode()
+        assert 'role="alert"' in body
+        assert "FRAGMENT_TEST_ERROR" in body
+        assert "Flag fragment failure" in body
+        assert "再試行" in body
+        assert "req-" in body
+
+    async def test_fragment_http_exception_renders_html_and_original_status(self):
+        """/fragments/* の HTTPException は元 status と HTML を返す."""
+        request = self._request("/fragments/dashboard/placeholder")
+        exc = HTTPException(status_code=404, detail="Fragment not found")
+        response = await http_exception_handler(request, exc)
+        assert response.status_code == 404
+        assert response.media_type == "text/html"
+        assert "Fragment not found" in response.body.decode()
+
+    async def test_fragment_service_error_renders_html(self):
+        """ServiceError (AppException 派生) も HTML エラーとして扱われる."""
+        from app.exceptions.business import ServiceError
+
+        request = self._request("/fragments/dashboard/placeholder")
+        exc = ServiceError(message="Service unavailable", status_code=503)
+        response = await app_exception_handler(request, exc)
+        assert response.status_code == 503
+        assert response.media_type == "text/html"
+        body = response.body.decode()
+        assert "SERVICE_ERROR" in body
+        assert "Service unavailable" in body
+        assert 'role="alert"' in body
+        assert "再試行" in body
+
+    async def test_api_v1_with_hx_request_stays_json(self):
+        """/api/v1/* は HX-Request があっても JSON envelope を維持する."""
+        request = self._request("/api/v1/dashboard/placeholder")
+        exc = AppException(message="api failed", error_code="API_X", status_code=422)
+        response = await app_exception_handler(request, exc)
+        assert response.status_code == 422
+        assert response.media_type == "application/json"
+        body = response.body.decode()
+        assert "FRAGMENT_TEST_ERROR" not in body
+        assert '"error"' in body and '"meta"' in body
+
+    async def test_page_route_with_hx_request_stays_json(self):
+        """/ や /stocks 等の通常ページルートは JSON envelope を維持する."""
+        request = self._request("/stocks")
+        exc = HTTPException(status_code=403, detail="forbidden")
+        response = await http_exception_handler(request, exc)
+        assert response.status_code == 403
+        assert response.media_type == "application/json"
+        assert '"error"' in response.body.decode()
+
+    async def test_fragment_validation_error_renders_html(self):
+        """/fragments/* の RequestValidationError は HTML フラグメントを返す."""
+
+        class TestModel(BaseModel):
+            name: str
+            age: int
+
+        with pytest.raises(ValidationError) as info:
+            TestModel.model_validate({"name": "test", "age": "invalid"})
+        request = self._request("/fragments/dashboard/placeholder")
+        exc = RequestValidationError(errors=info.value.errors())
+        response = await validation_exception_handler(request, exc)
+        assert response.status_code == 400
+        assert response.media_type == "text/html"
+        body = response.body.decode()
+        assert "VALIDATION_ERROR" in body
+        assert 'role="alert"' in body
+        assert "再試行" in body
+
+    async def test_fragment_starlette_http_exception_renders_html(self):
+        """未登録パスの Starlette HTTPException(404) も HTML を返す."""
+        from starlette.exceptions import HTTPException as StarletteHTTPException
+
+        request = self._request("/fragments/dashboard/missing")
+        exc = StarletteHTTPException(status_code=404)
+        response = await http_exception_handler(request, exc)
+        assert response.status_code == 404
+        assert response.media_type == "text/html"
+        body = response.body.decode()
+        assert "HTTP_ERROR" in body
+        assert 'role="alert"' in body
+
+    async def test_request_id_shared_via_state(self):
+        """request_id は request.state で共有され JSON/HTML の両方に載る."""
+        request = self._request("/fragments/dashboard/placeholder")
+        exc = HTTPException(status_code=500, detail="boom")
+        first = await http_exception_handler(request, exc)
+        second = await app_exception_handler(
+            request,
+            AppException(message="again", error_code="APP_Y", status_code=400),
+        )
+        rid = request.state.sia_request_id
+        assert rid.startswith("req-")
+        assert rid in first.body.decode()
+        assert rid in second.body.decode()

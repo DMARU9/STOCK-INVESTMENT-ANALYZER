@@ -1,0 +1,20 @@
+{# エラーフラグメント: partials/error.html #}
+{# EXPERIENCE.md 規定: role="alert" / code / message / request_id / アイコン / 再試行ボタン1つ。#}
+{# tabindex="-1" で htmx 差し替え後の focus 権限者にできるようにする。#}
+<div class="error-banner error-fragment" role="alert" aria-live="assertive" tabindex="-1"
+     data-error-code="{{ code }}" data-request-id="{{ request_id }}">
+    <span class="error-fragment__icon" aria-hidden="true">&#9888;</span>
+    <div class="error-fragment__body">
+        <p class="error-fragment__message">{{ message }}</p>
+        <p class="error-fragment__meta">
+            <span class="error-fragment__code">エラーコード: <code>{{ code }}</code></span>
+            <span class="error-fragment__request-id">リクエストID: <code>{{ request_id }}</code></span>
+        </p>
+        <button type="button" class="btn btn-secondary btn-sm error-fragment__retry"
+                {% if retry_url %}hx-get="{{ retry_url }}"{% endif %}
+                hx-target="closest .error-fragment" hx-swap="outerHTML"
+                onclick="{% if hx_requested %}if (typeof htmx !== 'undefined') return; {% endif %}location.reload()">
+            再試行
+        </button>
+    </div>
+</div>
