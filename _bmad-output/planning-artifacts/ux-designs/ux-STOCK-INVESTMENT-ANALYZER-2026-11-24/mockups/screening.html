@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スクリーニング — STOCK-INVESTMENT-ANALYZER</title>
+<!--
+  準拠スパイン / governing sections:
+  DESIGN.md — Brand & Style, Colors, Typography, Layout & Spacing, Components
+              (nav-sidebar / filter-bar / data-table / button / empty-state / metric-cell)
+  EXPERIENCE.md — Foundation, Information Architecture, Voice and Tone,
+              Component Patterns, State Patterns「スクリーニング0件」, Key Flows / Flow 3
+  静的オフライン・モックアップ: インラインCSSのみ / システムフォント / JSなし / ネットワークなし。
+-->
+<style>
+  :root{
+    --nav:#1B2430;
+    --base:#F7F8FA;
+    --raised:#FFFFFF;
+    --sunken:#EEF1F5;
+    --hover:#E8F0F7;
+    --hairline:#D9DEE6;
+    --strong:#7A8698;
+    --ink:#1B2430;
+    --ink-2:#4A5666;
+    --ink-muted:#5C6978;
+    --ink-inverse:#FFFFFF;
+    --link:#2B5F8A;
+    --focus:#163A57;
+    --nav-ind:#B9D6F2;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--base);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:14px;
+    line-height:1.5;
+  }
+  .mono,.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .caption{font-size:12px;color:var(--ink-muted);line-height:1.4;margin:0}
+  .sr-only{
+    position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+    overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+  }
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+  /* Browser frame */
+  .browser{min-height:100vh;background:var(--base)}
+  .chrome{
+    height:32px;display:flex;align-items:center;gap:12px;
+    padding:0 12px;background:var(--sunken);
+    border-bottom:1px solid var(--hairline);
+  }
+  .chrome-dots{display:flex;gap:5px}
+  .chrome-dots i{width:8px;height:8px;border:1px solid var(--strong);border-radius:9999px;background:var(--raised)}
+  .chrome-url{
+    font-size:12px;color:var(--ink-muted);background:var(--raised);
+    border:1px solid var(--hairline);border-radius:var(--focus);
+    padding:1px 12px;font-family:var(--mono);
+  }
+
+  /* Layout: fixed left nav + in-screen header */
+  .shell{display:grid;grid-template-columns:216px 1fr;min-height:calc(100vh - 32px)}
+  .sidebar{
+    background:var(--nav);color:var(--ink-inverse);
+    padding-top:12px;position:sticky;top:0;align-self:start;height:calc(100vh - 32px);
+  }
+  .nav-item{
+    display:flex;align-items:center;height:44px;
+    padding-left:17px;border-left:3px solid transparent;
+    color:var(--ink-inverse);text-decoration:none;font-size:14px;
+  }
+  .nav-item[aria-current="page"]{
+    border-left-color:var(--nav-ind);font-weight:600;
+  }
+  .nav-item:focus-visible{outline:2px solid var(--nav-ind);outline-offset:-4px}
+  .app{min-width:0;display:flex;flex-direction:column}
+  .app-header{
+    height:56px;flex:0 0 56px;display:flex;align-items:center;justify-content:space-between;
+    gap:16px;padding:0 24px;background:var(--raised);
+    border-bottom:1px solid var(--hairline);
+  }
+  .app-header h1{
+    margin:0;font-size:28px;font-weight:600;line-height:1.25;
+    letter-spacing:-0.01em;
+  }
+  .freshness{font-size:12px;color:var(--ink-muted);white-space:nowrap}
+  main{padding:24px;max-width:1440px;width:100%}
+  section{margin-bottom:24px}
+  h2{font-size:18px;font-weight:600;line-height:1.35;margin:0 0 12px}
+
+  /* Filter bar */
+  .filter-bar{
+    background:var(--sunken);border:1px solid var(--hairline);
+    border-radius:6px;padding:12px;
+  }
+  .filter-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px}
+  .field{display:flex;align-items:center;gap:8px}
+  .field-label{font-size:12px;font-weight:500;color:var(--ink-2);white-space:nowrap}
+  .range{display:flex;align-items:center;gap:4px}
+  .range-sep{color:var(--ink-muted);font-size:12px}
+  input[type="text"],select{
+    font-family:var(--mono);font-size:13px;color:var(--ink);
+    background:var(--raised);border:1px solid var(--strong);
+    border-radius:4px;height:32px;padding:0 8px;
+  }
+  input[type="text"]{width:76px;text-align:right}
+  select{min-width:232px}
+  .field-unit{font-size:12px;color:var(--ink-muted)}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+  .btn{
+    height:34px;padding:0 14px;font-family:var(--sans);font-size:14px;
+    border-radius:4px;cursor:default;white-space:nowrap;
+  }
+  .btn-primary{background:var(--link);border:1px solid var(--link);color:var(--ink-inverse)}
+  .btn-secondary{background:var(--raised);border:1px solid var(--strong);color:var(--ink)}
+  .btn:focus-visible{
+    outline:2px solid var(--focus);outline-offset:2px;
+  }
+  .btn-primary:focus-visible{box-shadow:inset 0 0 0 2px var(--ink-inverse)}
+  .saved{
+    display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+    margin-top:12px;padding-top:12px;border-top:1px solid var(--hairline);
+  }
+  .saved-label{font-size:12px;font-weight:500;color:var(--ink-2);margin-right:4px}
+  .chip{
+    height:26px;padding:0 10px;border-radius:3px;
+    background:var(--raised);border:1px solid var(--hairline);
+    color:var(--link);font-size:12px;display:inline-flex;align-items:center;
+  }
+  .chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+  /* Results */
+  .results-head{
+    display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 16px;
+    margin-bottom:8px;
+  }
+  .results-head h2{margin:0}
+  .count{font-size:14px;font-weight:600;margin:0}
+  .results-head .caption{margin-left:auto}
+  .table-wrap{
+    background:var(--raised);border:1px solid var(--hairline);
+    border-radius:6px;overflow-x:auto;
+  }
+  .table-wrap:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  table{border-collapse:collapse;width:100%;min-width:760px}
+  caption{text-align:left;padding:8px 12px;font-size:12px;color:var(--ink-muted)}
+  th,td{padding:6px 12px;border-bottom:1px solid var(--hairline)}
+  thead th{
+    height:36px;background:var(--sunken);color:var(--ink-2);
+    font-size:12px;font-weight:500;text-align:right;white-space:nowrap;
+  }
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:var(--hover)}
+  tbody tr:focus-within{background:var(--hover)}
+  tbody td{height:32px;text-align:right;font-family:var(--mono);font-size:13px;white-space:nowrap}
+  th.col-name,td.col-name{text-align:left}
+  .code{color:var(--ink-2);margin-right:8px}
+  .name{font-family:var(--sans)}
+  .sort-btn{
+    display:inline-flex;align-items:center;gap:4px;
+    background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default;
+  }
+  .sort-btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .sort-ind{font-size:11px;color:var(--ink)}
+  .sort-idle{font-size:11px;color:var(--strong);margin-left:4px}
+  .missing{color:var(--ink-2)}
+  th[aria-sort="descending"]{background:var(--hover)}
+
+  /* Pager */
+  .pager{
+    display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+    margin-top:12px;
+  }
+  .pager-label{font-size:12px;font-weight:500;color:var(--ink-2)}
+  .pages{display:flex;align-items:center;gap:4px}
+  .page{
+    min-width:32px;height:32px;padding:0 6px;
+    background:var(--raised);border:1px solid var(--strong);border-radius:4px;
+    color:var(--ink);font-family:var(--mono);font-size:13px;cursor:default;
+  }
+  .page[aria-current="page"]{background:var(--link);border-color:var(--link);color:var(--ink-inverse);font-weight:600}
+  .ellipsis{padding:0 4px;color:var(--ink-muted);font-family:var(--mono)}
+  .limit{display:flex;align-items:center;gap:8px;margin-left:auto}
+  .limit select{min-width:0;width:112px}
+
+  /* Second section — 0件 state */
+  .state-heading{font-size:12px;font-weight:500;color:var(--ink-muted);margin:0 0 8px}
+  .empty-card{
+    background:var(--raised);border:1px solid var(--hairline);
+    border-radius:6px;padding:24px;text-align:center;
+  }
+  .empty-title{margin:0 0 8px;font-size:14px;color:var(--ink-2)}
+  .conditions{
+    display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;
+    margin:0 auto 16px;max-width:720px;
+  }
+  .conditions div{display:flex;gap:6px;align-items:baseline}
+  .conditions dt{font-size:12px;color:var(--ink-2);margin:0}
+  .conditions dd{margin:0;font-family:var(--mono);font-size:13px;color:var(--ink)}
+
+  @media (max-width:767px){
+    .shell{grid-template-columns:1fr}
+    .sidebar{
+      position:static;height:auto;width:100%;
+      display:flex;flex-wrap:wrap;padding:4px 0;
+    }
+    .nav-item{height:36px;padding-left:8px;padding-right:12px;border-left:0;border-bottom:3px solid transparent;font-size:12px}
+    .nav-item[aria-current="page"]{border-left:0;border-bottom-color:var(--nav-ind)}
+    .app-header{padding:0 16px}
+    main{padding:16px}
+    .actions{margin-left:0}
+    .results-head .caption{margin-left:0}
+    .limit{margin-left:0}
+  }
+</style>
+</head>
+<body>
+<div class="browser">
+  <div class="chrome" aria-hidden="true">
+    <span class="chrome-dots"><i></i><i></i><i></i></span>
+    <span class="chrome-url">/screener</span>
+  </div>
+
+  <div class="shell">
+    <nav class="sidebar" aria-label="画面ナビゲーション">
+      <a class="nav-item" href="/">ダッシュボード</a>
+      <a class="nav-item" href="/stocks/7203">銘柄詳細</a>
+      <a class="nav-item" href="/screener" aria-current="page">スクリーニング</a>
+      <a class="nav-item" href="/backtest">戦略検証</a>
+    </nav>
+
+    <div class="app">
+      <header class="app-header">
+        <h1>スクリーニング</h1>
+        <span class="freshness">15:42 現在</span>
+      </header>
+
+      <main>
+        <!-- フィルタ: 複合条件を同時適用。Enter で確定する設計を静的に表示 -->
+        <section aria-labelledby="filter-heading">
+          <h2 id="filter-heading">絞り込み条件</h2>
+          <div class="filter-bar">
+            <div class="filter-row">
+              <div class="field">
+                <span class="field-label" id="per-label">PER</span>
+                <div class="range" role="group" aria-labelledby="per-label">
+                  <input type="text" value="8" aria-label="PER 下限" inputmode="numeric">
+                  <span class="range-sep">–</span>
+                  <input type="text" value="15" aria-label="PER 上限" inputmode="numeric">
+                </div>
+              </div>
+              <div class="field">
+                <span class="field-label" id="pbr-label">PBR</span>
+                <div class="range" role="group" aria-labelledby="pbr-label">
+                  <input type="text" value="0.8" aria-label="PBR 下限" inputmode="decimal">
+                  <span class="range-sep">–</span>
+                  <input type="text" value="1.5" aria-label="PBR 上限" inputmode="decimal">
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="roe-min">ROE</label>
+                <div class="range">
+                  <input type="text" id="roe-min" value="8" aria-label="ROE 下限" inputmode="numeric">
+                  <span class="field-unit">% 以上</span>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="term">期間</label>
+                <select id="term">
+                  <option>2026-01-01 〜 2026-11-24</option>
+                </select>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" type="button">検索</button>
+                <button class="btn btn-secondary" type="button">条件を保存</button>
+              </div>
+            </div>
+            <div class="saved">
+              <span class="saved-label">保存済み条件</span>
+              <button class="chip" type="button">短期割安</button>
+              <button class="chip" type="button">高ROE</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 結果: ライブ件数、aria-sort、ライブ件数へフォーカス復元 -->
+        <section aria-labelledby="results-heading">
+          <div class="results-head">
+            <h2 id="results-heading">検索結果</h2>
+            <p class="count" tabindex="-1" aria-live="polite"><span class="mono">8,240</span> 件（<span class="mono">1–50</span> 件目）</p>
+            <p class="caption">2026-11-24 JST / 四捨五入</p>
+          </div>
+
+          <div class="table-wrap" role="region" tabindex="0" aria-label="スクリーニング結果表（横スクロール可）">
+            <table>
+              <caption>現在の条件での並び替え: PER 降順 / 1–50 件目を表示</caption>
+              <thead>
+                <tr>
+                  <th class="col-name" scope="col" aria-sort="none"><button class="sort-btn" type="button">銘柄<span class="sort-idle" aria-hidden="true">↕</span></button></th>
+                  <th scope="col" aria-sort="none"><button class="sort-btn" type="button">現在値<span class="sort-idle" aria-hidden="true">↕</span></button></th>
+                  <th scope="col" aria-sort="descending"><button class="sort-btn" type="button">PER<span class="sort-ind" aria-hidden="true">▲</span><span class="sr-only">（降順で並び替え中）</span></button></th>
+                  <th scope="col" aria-sort="none"><button class="sort-btn" type="button">PBR<span class="sort-idle" aria-hidden="true">↕</span></button></th>
+                  <th scope="col" aria-sort="none"><button class="sort-btn" type="button">ROE<span class="sort-idle" aria-hidden="true">↕</span></button></th>
+                  <th scope="col" aria-sort="none"><button class="sort-btn" type="button">出来高<span class="sort-idle" aria-hidden="true">↕</span></button></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">6758</span><span class="name">ソニーグループ</span></td>
+                  <td>3,912</td><td>14.8</td><td>1.46</td><td>9.6%</td><td>6,520,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">6861</span><span class="name">キーエンス</span></td>
+                  <td>58,120</td><td>14.6</td><td>1.44</td><td>10.2%</td><td>1,240,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">8035</span><span class="name">東京エレクトロン</span></td>
+                  <td>28,650</td><td>14.1</td><td>1.35</td><td>9.6%</td><td>3,860,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">9984</span><span class="name">ソフトバンクG</span></td>
+                  <td>9,485</td><td>13.9</td><td>1.49</td><td class="missing">—<span class="sr-only">データなし</span></td><td>28,410,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">6501</span><span class="name">日立製作所</span></td>
+                  <td>3,986</td><td>12.4</td><td>1.38</td><td>11.0%</td><td>4,180,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">7203</span><span class="name">トヨタ自動車</span></td>
+                  <td>2,845.5</td><td>11.6</td><td>1.12</td><td>9.1%</td><td>12,340,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">7267</span><span class="name">ホンダ</span></td>
+                  <td>1,632.5</td><td>9.7</td><td>0.81</td><td>8.4%</td><td>7,910,000</td>
+                </tr>
+                <tr tabindex="0">
+                  <td class="col-name"><span class="code">8306</span><span class="name">三菱UFJ</span></td>
+                  <td>1,845</td><td>8.6</td><td>0.92</td><td>9.4%</td><td>21,060,000</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <nav class="pager" aria-label="結果のページ">
+            <span class="pager-label">ページ</span>
+            <div class="pages">
+              <button class="page" type="button" aria-current="page">1</button>
+              <button class="page" type="button">2</button>
+              <button class="page" type="button">3</button>
+              <span class="ellipsis" aria-hidden="true">…</span><span class="sr-only">中略</span>
+              <button class="page" type="button">165</button>
+            </div>
+            <div class="limit">
+              <label class="pager-label" for="limit">表示件数</label>
+              <select id="limit"><option>50件表示</option></select>
+            </div>
+          </nav>
+        </section>
+
+        <!-- 状態例: スクリーニング0件。条件は保持したまま一覧をテキストで再表示 -->
+        <section aria-labelledby="empty-heading">
+          <p class="state-heading" id="empty-heading">状態例 — 0件</p>
+          <div class="empty-card">
+            <p class="empty-title">条件に合う銘柄は0件です。</p>
+            <dl class="conditions">
+              <div><dt>PER</dt><dd>8–15</dd></div>
+              <div><dt>PBR</dt><dd>0.8–1.5</dd></div>
+              <div><dt>ROE</dt><dd>8% 以上</dd></div>
+              <div><dt>期間</dt><dd>2026-01-01〜2026-11-24</dd></div>
+            </dl>
+            <button class="btn btn-primary" type="button">条件を変更</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</div>
+</body>
+</html>

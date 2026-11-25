@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7203 トヨタ自動車 — 銘柄詳細 | STOCK-INVESTMENT-ANALYZER</title>
+<style>
+/*
+ * Governing spine sections for this mockup:
+ * - EXPERIENCE.md: Information Architecture (銘柄詳細 /stocks/{code}); Component Patterns
+ *   (チャートフレーム, データテーブル, 主要数値セル, 操作ボタン, 空状態, 左固定ナビ);
+ *   State Patterns (基礎データ欠損, 時間足データなし, 鮮度); Interaction Primitives &
+ *   Accessibility Floor (タブ aria-controls/aria-selected, キャプション付きテキスト代替表,
+ *   hover/focus 同一情報, フォーカス復元先); Voice and Tone; Key Flows > Flow 2 銘柄調査.
+ * - DESIGN.md: colors / typography / rounded / spacing; components (nav-sidebar,
+ *   widget-card, metric-cell, data-table, filter-bar, chart-frame, button,
+ *   empty-state, skeleton).
+ * Static rendering only — no JS, no network, all values illustrative.
+ */
+
+:root{
+  --surface-base:#F7F8FA;
+  --surface-raised:#FFFFFF;
+  --surface-sunken:#EEF1F5;
+  --surface-nav:#1B2430;
+  --surface-hover:#E8F0F7;
+  --border-hairline:#D9DEE6;
+  --border-strong:#7A8698;
+  --ink-primary:#1B2430;
+  --ink-secondary:#4A5666;
+  --ink-muted:#5C6978;
+  --ink-inverse:#FFFFFF;
+  --ink-link:#2B5F8A;
+  --up:#0C6C4A;
+  --up-surface:#E8F5EE;
+  --down:#B42318;
+  --down-surface:#FDECEA;
+  --warning:#8A5A00;
+  --warning-surface:#FFF6E0;
+  --focus-ring:#163A57;
+  --focus-ring-on-fill:#FFFFFF;
+  --nav-focus-ring:#B9D6F2;
+  --nav-active-indicator:#B9D6F2;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --sidebar-w:216px;
+  --header-h:56px;
+  --sp1:4px;--sp2:8px;--sp3:12px;--sp4:16px;--sp5:20px;--sp6:24px;--sp8:32px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:var(--sans);
+  font-size:14px;
+  line-height:1.5;
+  color:var(--ink-primary);
+  background:var(--surface-base);
+}
+h1,h2,h3,p{margin:0}
+a{color:var(--ink-link)}
+
+/* ---- Browser frame (illustrative chrome only) ---- */
+.browser{border:1px solid var(--border-hairline);border-radius:6px;overflow:hidden;margin:12px;background:var(--surface-raised)}
+.browser-bar{height:34px;background:var(--surface-sunken);border-bottom:1px solid var(--border-hairline);display:flex;align-items:center;gap:var(--sp2);padding:0 var(--sp3)}
+.dot{width:10px;height:10px;border-radius:9999px;background:var(--border-strong);opacity:.55}
+.address{flex:1;height:22px;border:1px solid var(--border-hairline);border-radius:3px;background:var(--surface-raised);display:flex;align-items:center;padding:0 var(--sp2);font-family:var(--mono);font-size:12px;color:var(--ink-muted)}
+.viewport{display:flex;min-height:1180px}
+
+/* ---- Fixed shell: left nav ---- */
+.nav{
+  width:var(--sidebar-w);flex:0 0 var(--sidebar-w);
+  background:var(--surface-nav);color:var(--ink-inverse);
+  padding:var(--sp4) 0;
+}
+.nav-brand{font-size:12px;font-weight:600;letter-spacing:.02em;color:#DCE6F2;padding:0 var(--sp4) var(--sp4);border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:var(--sp3)}
+.nav-list{list-style:none;margin:0;padding:0}
+.nav-item{
+  position:relative;display:block;width:100%;text-align:left;
+  padding:10px var(--sp4);font:inherit;font-size:14px;
+  color:var(--ink-inverse);background:transparent;border:0;cursor:pointer;
+}
+.nav-item .indicator{position:absolute;left:0;top:6px;bottom:6px;width:3px;background:transparent;border-radius:0 3px 3px 0}
+.nav-item.active{font-weight:700}
+.nav-item.active .indicator{background:var(--nav-active-indicator)}
+.nav-item:focus-visible{outline:2px solid var(--nav-focus-ring);outline-offset:-2px}
+
+/* ---- In-screen header (belongs to content, not global) ---- */
+.main{flex:1;min-width:0}
+.header{
+  height:var(--header-h);
+  display:flex;align-items:center;gap:var(--sp3);
+  padding:0 var(--sp5);background:var(--surface-raised);
+  border-bottom:1px solid var(--border-hairline);
+}
+.header h1{font-size:18px;font-weight:600;line-height:1.35}
+.header .sep{color:var(--ink-muted)}
+.freshness{font-size:12px;color:var(--ink-secondary);font-family:var(--mono)}
+.freshness .jst{color:var(--ink-muted)}
+.header-actions{margin-left:auto;display:flex;gap:var(--sp2)}
+
+/* ---- Buttons ---- */
+.btn{font:inherit;font-size:13px;font-weight:500;padding:7px 14px;border-radius:4px;cursor:pointer;line-height:1.4}
+.btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;box-shadow:0 0 0 2px #FFF}
+.btn-primary{background:var(--ink-link);color:var(--ink-inverse);border:1px solid var(--ink-link)}
+.btn-primary:focus-visible{outline:2px solid var(--focus-ring-on-fill);outline-offset:2px;box-shadow:0 0 0 2px var(--focus-ring)}
+.btn-secondary{background:var(--surface-raised);color:var(--ink-primary);border:1px solid var(--border-strong)}
+.btn-secondary:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;box-shadow:0 0 0 2px #FFF}
+.btn[disabled]{background:var(--surface-sunken);color:var(--ink-muted);border-color:var(--border-hairline);cursor:not-allowed}
+
+/* ---- Content ---- */
+.content{padding:var(--sp5);display:flex;flex-direction:column;gap:var(--sp5)}
+.card{
+  background:var(--surface-raised);border:1px solid var(--border-hairline);
+  border-radius:6px;padding:var(--sp4);
+}
+.card > h2{font-size:18px;font-weight:600;line-height:1.35;margin-bottom:var(--sp3)}
+.caption{font-size:12px;line-height:1.4;color:var(--ink-muted)}
+.hint{font-size:12px;color:var(--ink-secondary)}
+
+/* Search strip (filter-bar) */
+.filter-bar{
+  display:flex;align-items:flex-end;gap:var(--sp2);
+  background:var(--surface-sunken);border:1px solid var(--border-hairline);
+  border-radius:6px;padding:var(--sp3);
+}
+.field{display:flex;flex-direction:column;gap:var(--sp1)}
+.field label{font-size:12px;font-weight:500;color:var(--ink-secondary)}
+.field input{
+  width:280px;max-width:100%;height:34px;padding:0 var(--sp3);
+  font:inherit;font-size:14px;color:var(--ink-primary);background:var(--surface-raised);
+  border:1px solid var(--border-strong);border-radius:4px;
+}
+.field input::placeholder{color:var(--ink-muted)}
+.field input:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;box-shadow:0 0 0 2px #FFF}
+
+/* Timeframe tabs */
+.tabs{display:flex;flex-wrap:wrap;gap:var(--sp1);border-bottom:1px solid var(--border-hairline);margin-bottom:var(--sp4)}
+.tab{
+  font:inherit;font-size:13px;font-weight:500;padding:7px 12px;
+  background:transparent;border:1px solid transparent;border-bottom:0;
+  border-radius:3px 3px 0 0;color:var(--ink-secondary);cursor:pointer;
+}
+.tab[aria-selected="true"]{
+  color:var(--ink-primary);font-weight:700;
+  background:var(--surface-raised);border-color:var(--border-hairline);
+  margin-bottom:-1px;
+}
+.tab:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+
+/* Chart frame */
+.chart-frame{border:1px solid var(--border-hairline);border-radius:6px;background:var(--surface-raised);overflow:hidden}
+.chart-frame svg{display:block;width:100%;height:auto;max-height:420px}
+.chart-frame:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.chart-meta{display:flex;justify-content:space-between;gap:var(--sp3);padding:var(--sp2) var(--sp3);border-top:1px solid var(--border-hairline);background:var(--surface-raised)}
+.chart-meta .tooltip-note{display:flex;align-items:center;gap:var(--sp2)}
+
+/* Tooltip callout (hover/focus show identical content) */
+.tooltip-callout{
+  background:var(--ink-primary);color:var(--ink-inverse);
+  border-radius:6px;padding:var(--sp2) var(--sp3);
+  font-family:var(--mono);font-size:12px;line-height:1.5;
+  box-shadow:0 4px 12px rgba(27,36,48,.16);white-space:nowrap;
+}
+.tooltip-callout .ttl{color:#DCE6F2;font-family:var(--sans)}
+
+/* Tables */
+.table-scroll{overflow-x:auto;border:1px solid var(--border-hairline);border-radius:6px}
+.table-scroll:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+table{border-collapse:collapse;width:100%;min-width:560px}
+caption{text-align:left;font-size:12px;color:var(--ink-muted);padding:var(--sp2) var(--sp3);caption-side:top}
+th,td{padding:6px var(--sp3);height:32px;border-bottom:1px solid var(--border-hairline);font-size:13px}
+thead th{background:var(--surface-sunken);font-size:12px;font-weight:500;color:var(--ink-secondary)}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--surface-hover)}
+th[scope="row"]{text-align:left;font-weight:500}
+.num{font-family:var(--mono);text-align:right;white-space:nowrap;font-size:13px;letter-spacing:-.01em}
+th.num{font-family:var(--sans);font-size:12px;font-weight:500;color:var(--ink-secondary)}
+.cat{font-family:var(--mono);font-size:12px;color:var(--ink-muted)}
+th.num:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.missing{color:var(--ink-muted)}
+.up{color:var(--up)}
+.down{color:var(--down)}
+.sign{font-family:var(--mono);font-size:12px}
+.suffix{font-size:12px;color:var(--ink-secondary);margin-left:4px}
+
+/* Two-up layout for fundamentals + comparison */
+.grid-2{display:grid;grid-template-columns:minmax(280px,1.15fr) minmax(280px,.85fr);gap:var(--sp5)}
+@media (max-width:900px){.grid-2{grid-template-columns:1fr}}
+
+/* Empty state */
+.empty{
+  border:1px solid var(--border-hairline);border-radius:6px;
+  background:none;text-align:center;padding:var(--sp8) var(--sp4);
+  display:flex;flex-direction:column;align-items:center;gap:var(--sp2);
+  min-height:200px;justify-content:center;
+}
+.empty .message{font-size:14px;color:var(--ink-secondary)}
+.empty .action{font-size:12px;color:var(--ink-secondary)}
+.empty .action a{color:var(--ink-link)}
+
+.note{display:flex;flex-wrap:wrap;gap:var(--sp4);align-items:center}
+.legend{display:flex;gap:var(--sp4);font-size:12px;color:var(--ink-secondary)}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px;vertical-align:-1px}
+.legend .up-i{background:var(--up)}
+.legend .down-i{background:var(--down)}
+.status-inline{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 8px;border-radius:3px;background:var(--warning-surface);color:var(--warning)}
+</style>
+</head>
+<body>
+
+<div class="browser">
+  <div class="browser-bar" aria-hidden="true">
+    <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+    <div class="address">https://sia.internal/stocks/7203</div>
+  </div>
+
+  <div class="viewport">
+
+    <!-- Fixed shell: left navigation -->
+    <nav class="nav" aria-label="画面ナビゲーション">
+      <div class="nav-brand">STOCK-INVESTMENT-ANALYZER</div>
+      <ul class="nav-list">
+        <li><button class="nav-item" type="button"><span class="indicator"></span>ダッシュボード</button></li>
+        <li><button class="nav-item active" type="button" aria-current="page"><span class="indicator"></span>銘柄詳細</button></li>
+        <li><button class="nav-item" type="button"><span class="indicator"></span>スクリーニング</button></li>
+        <li><button class="nav-item" type="button"><span class="indicator"></span>バックテスト</button></li>
+      </ul>
+    </nav>
+
+    <div class="main">
+      <!-- In-screen header -->
+      <header class="header">
+        <h1>7203 トヨタ自動車</h1>
+        <span class="sep" aria-hidden="true">|</span>
+        <span class="freshness">15:42 現在 <span class="jst">JST</span></span>
+        <div class="header-actions">
+          <button class="btn btn-secondary" type="button">スクリーナーに戻る</button>
+        </div>
+      </header>
+
+      <main class="content">
+
+        <!-- (1) Search strip -->
+        <section aria-labelledby="search-h">
+          <h2 id="search-h" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">銘柄検索</h2>
+          <form class="filter-bar" action="#" method="get">
+            <div class="field">
+              <label for="q">銘柄コードまたは名前</label>
+              <input id="q" name="q" type="search" placeholder="銘柄コードまたは名前" value="7203">
+            </div>
+            <button class="btn btn-primary" type="submit">検索</button>
+            <p class="hint">部分一致。候補を ArrowDown で選択し Enter で詳細へ。</p>
+          </form>
+        </section>
+
+        <!-- (2) Timeframe tabs + (3) chart + (4) tooltip -->
+        <section class="card" aria-labelledby="chart-h">
+          <div class="note" style="justify-content:space-between">
+            <h2 id="chart-h">価格チャート</h2>
+            <div class="legend" aria-hidden="true">
+              <span><i class="up-i"></i>Up（陽線）</span>
+              <span><i class="down-i"></i>Down（陰線）</span>
+            </div>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="時間足">
+            <button class="tab" type="button" role="tab" id="tab-1m" aria-selected="false" aria-controls="chart-panel">1分</button>
+            <button class="tab" type="button" role="tab" id="tab-5m" aria-selected="false" aria-controls="chart-panel">5分</button>
+            <button class="tab" type="button" role="tab" id="tab-15m" aria-selected="false" aria-controls="chart-panel">15分</button>
+            <button class="tab" type="button" role="tab" id="tab-30m" aria-selected="false" aria-controls="chart-panel">30分</button>
+            <button class="tab" type="button" role="tab" id="tab-1h" aria-selected="false" aria-controls="chart-panel">1時間</button>
+            <button class="tab" type="button" role="tab" id="tab-4h" aria-selected="false" aria-controls="chart-panel">4時間</button>
+            <button class="tab" type="button" role="tab" id="tab-1d" aria-selected="true" aria-controls="chart-panel" tabindex="0">日</button>
+            <button class="tab" type="button" role="tab" id="tab-1w" aria-selected="false" aria-controls="chart-panel">週</button>
+          </div>
+
+          <div id="chart-panel" role="tabpanel" aria-labelledby="tab-1d">
+
+            <!-- (3) Large chart placeholder, static illustrative SVG -->
+            <div class="chart-frame" role="img" tabindex="0"
+                 aria-label="7203 トヨタ自動車 日足チャート。期間 2026-11-01 から 2026-11-24。終値 2,845.5 円、出来高 12,340,000 株。値はテキスト代替表でも読める。">
+              <svg viewBox="0 0 900 360" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <!-- grid + y-axis labels -->
+                <g stroke="#EEF1F5" stroke-width="1">
+                  <line x1="64" y1="75"  x2="884" y2="75"/>
+                  <line x1="64" y1="120" x2="884" y2="120"/>
+                  <line x1="64" y1="165" x2="884" y2="165"/>
+                  <line x1="64" y1="210" x2="884" y2="210"/>
+                  <line x1="64" y1="255" x2="884" y2="255"/>
+                </g>
+                <g fill="#5C6978" font-family="Consolas, monospace" font-size="11" text-anchor="end">
+                  <text x="58" y="79">2,900</text>
+                  <text x="58" y="124">2,850</text>
+                  <text x="58" y="169">2,800</text>
+                  <text x="58" y="214">2,750</text>
+                  <text x="58" y="259">2,700</text>
+                </g>
+                <!-- axes -->
+                <line x1="64" y1="300" x2="884" y2="300" stroke="#7A8698" stroke-width="1"/>
+                <line x1="64" y1="30"  x2="64"  y2="300" stroke="#7A8698" stroke-width="1"/>
+
+                <!-- candlesticks: up=#0C6C4A, down=#B42318 -->
+                <g stroke-width="1.4">
+                  <!-- 1 11-01 up -->
+                  <line x1="80" y1="228" x2="80" y2="268.5" stroke="#0C6C4A"/>
+                  <rect x="71" y="237" width="18" height="18" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 2 11-02 up -->
+                  <line x1="121" y1="214.5" x2="121" y2="250.5" stroke="#0C6C4A"/>
+                  <rect x="112" y="223.5" width="18" height="13.5" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 3 11-03 down -->
+                  <line x1="162" y1="210" x2="162" y2="241.5" stroke="#B42318"/>
+                  <rect x="153" y="223.5" width="18" height="11.7" fill="#B42318" stroke="#B42318"/>
+                  <!-- 4 11-04 up -->
+                  <line x1="203" y1="205.5" x2="203" y2="238.8" stroke="#0C6C4A"/>
+                  <rect x="194" y="211.8" width="18" height="23.4" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 5 11-05 up -->
+                  <line x1="244" y1="192" x2="244" y2="219" stroke="#0C6C4A"/>
+                  <rect x="235" y="199.2" width="18" height="12.6" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 6 11-06 down -->
+                  <line x1="285" y1="187.5" x2="285" y2="223.5" stroke="#B42318"/>
+                  <rect x="276" y="199.2" width="18" height="19.8" fill="#B42318" stroke="#B42318"/>
+                  <!-- 7 11-07 down -->
+                  <line x1="326" y1="201" x2="326" y2="232.5" stroke="#B42318"/>
+                  <rect x="317" y="219" width="18" height="7.2" fill="#B42318" stroke="#B42318"/>
+                  <!-- 8 11-08 up -->
+                  <line x1="367" y1="210" x2="367" y2="246" stroke="#0C6C4A"/>
+                  <rect x="358" y="217.2" width="18" height="9" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 9 11-09 up -->
+                  <line x1="408" y1="183" x2="408" y2="220.8" stroke="#0C6C4A"/>
+                  <rect x="399" y="192" width="18" height="25.2" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 10 11-10 up -->
+                  <line x1="449" y1="169.5" x2="449" y2="201" stroke="#0C6C4A"/>
+                  <rect x="440" y="178.5" width="18" height="13.5" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 11 11-11 down -->
+                  <line x1="490" y1="165" x2="490" y2="193.8" stroke="#B42318"/>
+                  <rect x="481" y="178.5" width="18" height="9" fill="#B42318" stroke="#B42318"/>
+                  <!-- 12 11-12 down -->
+                  <line x1="531" y1="174" x2="531" y2="205.5" stroke="#B42318"/>
+                  <rect x="522" y="187.5" width="18" height="11.7" fill="#B42318" stroke="#B42318"/>
+                  <!-- 13 11-13 up -->
+                  <line x1="572" y1="178.5" x2="572" y2="202.8" stroke="#0C6C4A"/>
+                  <rect x="563" y="183" width="18" height="16.2" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 14 11-14 up -->
+                  <line x1="613" y1="156" x2="613" y2="187.5" stroke="#0C6C4A"/>
+                  <rect x="604" y="163.2" width="18" height="19.8" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 15 11-17 up -->
+                  <line x1="654" y1="142.5" x2="654" y2="174" stroke="#0C6C4A"/>
+                  <rect x="645" y="154.2" width="18" height="9" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 16 11-18 down -->
+                  <line x1="695" y1="138" x2="695" y2="166.8" stroke="#B42318"/>
+                  <rect x="686" y="154.2" width="18" height="6.3" fill="#B42318" stroke="#B42318"/>
+                  <!-- 17 11-19 down -->
+                  <line x1="736" y1="147" x2="736" y2="175.8" stroke="#B42318"/>
+                  <rect x="727" y="160.5" width="18" height="9" fill="#B42318" stroke="#B42318"/>
+                  <!-- 18 11-20 up -->
+                  <line x1="777" y1="145.2" x2="777" y2="174" stroke="#0C6C4A"/>
+                  <rect x="768" y="148.8" width="18" height="20.7" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 19 11-21 up -->
+                  <line x1="818" y1="124.5" x2="818" y2="157.8" stroke="#0C6C4A"/>
+                  <rect x="809" y="132.6" width="18" height="16.2" fill="#0C6C4A" stroke="#0C6C4A"/>
+                  <!-- 20 11-24 up -->
+                  <line x1="859" y1="111" x2="859" y2="142.5" stroke="#0C6C4A"/>
+                  <rect x="850" y="124.05" width="18" height="8.55" fill="#0C6C4A" stroke="#0C6C4A"/>
+                </g>
+
+                <!-- crosshair at last candle -->
+                <g stroke="#7A8698" stroke-width="1" stroke-dasharray="4 3">
+                  <line x1="859" y1="30" x2="859" y2="300"/>
+                  <line x1="64" y1="124" x2="884" y2="124"/>
+                </g>
+                <circle cx="859" cy="124" r="3.5" fill="#1B2430"/>
+
+                <!-- x-axis date labels (JST, YYYY-MM-DD) -->
+                <g fill="#5C6978" font-family="Consolas, monospace" font-size="11" text-anchor="middle">
+                  <text x="80"  y="318">2026-11-01</text>
+                  <text x="203" y="318">2026-11-04</text>
+                  <text x="326" y="318">2026-11-07</text>
+                  <text x="449" y="318">2026-11-10</text>
+                  <text x="572" y="318">2026-11-13</text>
+                  <text x="695" y="318">2026-11-18</text>
+                  <text x="859" y="318">2026-11-24</text>
+                </g>
+                <text x="884" y="344" fill="#5C6978" font-family="Consolas, monospace" font-size="11" text-anchor="end">日付は JST</text>
+              </svg>
+            </div>
+
+            <!-- (4) Keyboard tooltip callout -->
+            <div class="chart-meta">
+              <div class="tooltip-note">
+                <span class="tooltip-callout">
+                  <span class="ttl">2026-11-24</span>
+                  &nbsp;終値 <strong>2,845.5</strong> 出来高 <strong>12,340,000</strong>
+                </span>
+                <span class="caption">ホバーとフォーカスで同じ内容を表示。矢印キーで日付を移動。</span>
+              </div>
+              <span class="status-inline" role="status">過去データ・更新なし</span>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- (5) Fundamentals + (6) comparison mini-table -->
+        <div class="grid-2">
+          <section class="card" aria-labelledby="fund-h">
+            <h2 id="fund-h">基礎データ</h2>
+            <div class="table-scroll" role="region" tabindex="0" aria-label="7203 トヨタ自動車の基礎データ（横スクロール可能）">
+              <table>
+                <caption>2026-03 期実績。金額は円、比率は %。四捨五入。2026-11-24 JST 時点。</caption>
+                <thead>
+                  <tr><th scope="col">項目</th><th scope="col">単位</th><th class="num" scope="col">7203 トヨタ自動車</th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">EPS</th><td class="cat">円</td><td class="num">285.42</td></tr>
+                  <tr><th scope="row">BPS</th><td class="cat">円</td><td class="num">1,812.60</td></tr>
+                  <tr><th scope="row">売上</th><td class="cat">百万円</td><td class="num">45,310,000</td></tr>
+                  <tr><th scope="row">営業利益</th><td class="cat">百万円</td><td class="num">4,820,000</td></tr>
+                  <tr><th scope="row">純利益</th><td class="cat">百万円</td><td class="num">4,000,000</td></tr>
+                  <tr><th scope="row">ROE</th><td class="cat">%</td><td class="num">15.75</td></tr>
+                  <tr><th scope="row">自己資本比率</th><td class="cat">%</td><td class="num missing">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="caption" style="margin-top:var(--sp2)">— はデータなし。0 ではない。2026-11-24 JST 時点。</p>
+          </section>
+
+          <section class="card" aria-labelledby="cmp-h">
+            <h2 id="cmp-h">比較</h2>
+            <div class="table-scroll" role="region" tabindex="0" aria-label="銘柄比較テーブル（横スクロール可能）">
+              <table>
+                <caption>2026-11-24 終値（JST）と 2026-03 期実績。価格は円、出来高は株。</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">指標</th>
+                    <th class="num" scope="col">7203 トヨタ自動車</th>
+                    <th class="num" scope="col">7267 ホンダ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">終値</th><td class="num">2,845.5</td><td class="num">1,572.0</td></tr>
+                  <tr><th scope="row">前日比</th><td class="num"><span class="sign up">▲ +0.84%</span></td><td class="num"><span class="sign down">▼ −0.31%</span></td></tr>
+                  <tr><th scope="row">EPS</th><td class="num">285.42</td><td class="num">198.60</td></tr>
+                  <tr><th scope="row">BPS</th><td class="num">1,812.60</td><td class="num missing">—</td></tr>
+                  <tr><th scope="row">ROE</th><td class="num">15.75</td><td class="num">9.80</td></tr>
+                  <tr><th scope="row">出来高</th><td class="num">12,340,000</td><td class="num">4,120,000</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="caption" style="margin-top:var(--sp2)">— はデータなし。比較元と同じ規則で表示。</p>
+          </section>
+        </div>
+
+        <!-- (7) SECOND section: empty state for one timeframe + text alternative OHLCV table -->
+        <section class="card" aria-labelledby="empty-h">
+          <h2 id="empty-h">時間足データなしの状態</h2>
+          <div class="tabs" role="tablist" aria-label="時間足（状態例）">
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">1分</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">5分</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">15分</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">30分</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">1時間</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">4時間</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="empty-panel">日</button>
+            <button class="tab" type="button" role="tab" id="tab-empty-1w" aria-selected="true" aria-controls="empty-panel" tabindex="0">週</button>
+          </div>
+          <div id="empty-panel" role="tabpanel" aria-labelledby="tab-empty-1w" tabindex="-1">
+            <div class="empty">
+              <p class="message">この時間足のデータはありません。</p>
+              <p class="action">別の時間足を選択してください。 <a href="#chart-panel">日足を表示</a></p>
+              <p class="caption">時間足: 週 ／ 2026-11-24 15:42 JST 時点</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Text alternative OHLCV table -->
+        <section class="card" aria-labelledby="ohlcv-h">
+          <h2 id="ohlcv-h">テキスト代替（OHLCV）</h2>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="日足 OHLCV テキスト代替表（横スクロール可能）">
+            <table>
+              <caption>7203 トヨタ自動車 日足、2026-11-01〜2026-11-24（JST）。価格は円、出来高は株。四捨五入。</caption>
+              <thead>
+                <tr>
+                  <th scope="col">期間</th>
+                  <th class="num" scope="col">始値</th>
+                  <th class="num" scope="col">高値</th>
+                  <th class="num" scope="col">安値</th>
+                  <th class="num" scope="col">終値</th>
+                  <th class="num" scope="col">出来高</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">2026-11-01</th><td class="num">2,700.0</td><td class="num">2,730.0</td><td class="num">2,685.0</td><td class="num">2,720.0</td><td class="num">9,820,000</td></tr>
+                <tr><th scope="row">2026-11-10</th><td class="num">2,770.0</td><td class="num">2,795.0</td><td class="num">2,760.0</td><td class="num">2,785.0</td><td class="num">8,140,000</td></tr>
+                <tr><th scope="row">2026-11-18</th><td class="num">2,812.0</td><td class="num">2,830.0</td><td class="num">2,798.0</td><td class="num">2,805.0</td><td class="num">7,530,000</td></tr>
+                <tr><th scope="row">2026-11-21</th><td class="num">2,818.0</td><td class="num">2,845.0</td><td class="num">2,808.0</td><td class="num">2,836.0</td><td class="num">10,260,000</td></tr>
+                <tr><th scope="row">2026-11-24</th><td class="num">2,836.0</td><td class="num">2,860.0</td><td class="num">2,825.0</td><td class="num">2,845.5</td><td class="num">12,340,000</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="caption" style="margin-top:var(--sp2)">チャートの十字カーソルが指す値と同じ内容を、キーボードとスクリーンリーダーで読める。</p>
+        </section>
+
+      </main>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

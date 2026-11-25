@@ -1,37 +1,74 @@
-# Sprint Status
-# generated: 11-24-2026 20:11
-# project: STOCK-INVESTMENT-ANALYZER
-# tracking_system: file-system
-# story_location: "_bmad-output/implementation-artifacts"
-# 注意: 手持ちの計画成果物は SPEC.md / stories.yaml 形式で、epic markdown ではないため
-#       sprint_plan.py のパーサが使えず、テンプレートに従い手動生成した。
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
 
-generated: 11-24-2026 20:11
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created, ready for development
+#   - in-progress: Developer actively working on implementation
+#   - review: Implementation complete, ready for review
+#   - done: Story completed
+
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when its first story starts (via build's sprint sync)
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates the next story after the previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; the status view surfaces open ones
+generated: 11-24-2026 22:05
 last_updated: 11-24-2026 22:05
 project: STOCK-INVESTMENT-ANALYZER
 project_key: NOKEY
 tracking_system: file-system
-story_location: "_bmad-output/implementation-artifacts"
-
+story_location: 
+  /home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts
 development_status:
-  # エピック1: 不要物の削除 (story 1 / CAP-1)
-  epic-1: done
-  1-1-unused-files-removal: done
-  epic-1-retrospective: done
+  epic-1: backlog
+  1-1-画面シェルとデザイントークンの確立: backlog
+  1-2-フラグメント-json-の二経路と共通エラー-contract: backlog
+  1-3-ポートフォリオ-backend-評価額の単一オーナー: backlog
+  1-4-ダッシュボード描画と3秒目標: backlog
+  1-5-手動データ取得とクライアント側ジョブ状態: backlog
+  1-6-ウィジェット表示-並びのカスタマイズ: backlog
+  epic-1-retrospective: optional
 
-  # エピック2: ドキュメントと実設定の整合性修正 (story 2 / CAP-3)
-  epic-2: done
-  2-1-documentation-consistency: done
-  epic-2-retrospective: done
+  epic-2: backlog
+  2-1-銘柄検索と候補選択: backlog
+  2-2-ohlcv-チャートスキーマと価格-api-の統一: backlog
+  2-3-8タイムフレームチャートとキーボード操作: backlog
+  2-4-ファンダメンタル表示と複数銘柄比較: backlog
+  epic-2-retrospective: optional
 
-  # エピック3: テスト実行の高速化 (story 3 / CAP-2)
-  epic-3: done
-  3-1-fast-tests: done
-  epic-3-retrospective: done
+  epic-3: backlog
+  3-1-複合条件による絞り込みとsql側フィルタリング: backlog
+  3-2-ソート-state-とurlページネーションの復元: backlog
+  3-3-条件の保存-再利用と重複通知: backlog
+  3-4-csv-エクスポート-全件-条件引継ぎ: backlog
+  epic-3-retrospective: optional
 
-  # エピック4: コード・テストの重複整理 (story 4 / CAP-4)
-  epic-4: done
-  4-1-duplication-cleanup: done
-  epic-4-retrospective: done
+  epic-4: backlog
+  4-1-バックテスト-backend-同期実行-db-永続化なし: backlog
+  4-2-設定フォームとバリデーション: backlog
+  4-3-資産曲線-取引ログ-評価指標の可視化: backlog
+  4-4-失敗-ゼロ取引-csv-の状態対応: backlog
+  epic-4-retrospective: optional
 
-action_items: []
+  epic-5: backlog
+  5-1-レイヤー依存順と-api-契約ガードの自動化: backlog
+  5-2-クライアント共通の-a11y-基盤と-focus-復元: backlog
+  5-3-コントラストと-aria-の受入検証: backlog
+  5-4-性能測定の-baseline-確立と軽量テスト導線の維持: backlog
+  epic-5-retrospective: optional

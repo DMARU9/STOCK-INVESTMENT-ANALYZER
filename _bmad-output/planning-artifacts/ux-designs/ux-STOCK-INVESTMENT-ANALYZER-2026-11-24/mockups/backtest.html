@@ -1,0 +1,676 @@
+<!doctype html>
+<!-- =============================================================================
+  BACKTEST RESULTS — key-screen mockup (static, offline, inline CSS only).
+  Governing spine sections:
+    DESIGN.md  — Brand & Style, Colors, Typography, Layout & Spacing,
+                 Components (nav-sidebar, widget-card, metric-cell, data-table,
+                 filter-bar, status-badge, error-banner, chart-frame, button,
+                 empty-state), Elevation & Depth, Shapes.
+    EXPERIENCE.md — Information Architecture (/backtest), Voice and Tone,
+                 Component Patterns (バックテスト設定／結果, データテーブル,
+                 エラーフラグメント, 操作ボタン), State Patterns (計算失敗,
+                 取引0件／資産曲線フラット), Flow 4 (戦略検証), Accessibility Floor.
+  No JS. No network. System fonts. Numeric columns monospace and right-aligned.
+============================================================================= -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バックテスト — 画面モックアップ</title>
+<style>
+/* ---------------------------------------------------------------
+   Tokens — DESIGN.md: Colors / Typography / spacing / rounded
+   --------------------------------------------------------------- */
+:root{
+  --surface-base:#F7F8FA;
+  --surface-raised:#FFFFFF;
+  --surface-sunken:#EEF1F5;
+  --surface-nav:#1B2430;
+  --surface-hover:#E8F0F7;
+  --border-hairline:#D9DEE6;
+  --border-strong:#7A8698;
+  --ink-primary:#1B2430;
+  --ink-secondary:#4A5666;
+  --ink-muted:#5C6978;
+  --ink-inverse:#FFFFFF;
+  --ink-link:#2B5F8A;
+  --up:#0C6C4A;
+  --up-surface:#E8F5EE;
+  --down:#B42318;
+  --down-surface:#FDECEA;
+  --focus-ring:#163A57;
+  --focus-on-fill:#FFFFFF;
+  --nav-ring:#B9D6F2;
+  --nav-indicator:#B9D6F2;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--surface-base);
+  color:var(--ink-primary);
+  font:400 14px/1.5 var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+a{color:var(--ink-link)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em;text-align:right;white-space:nowrap}
+.caption{font-size:12px;line-height:1.4;color:var(--ink-muted)}
+
+/* ---------------------------------------------------------------
+   Browser frame — EXPERIENCE.md Foundation / Information Architecture
+   Left fixed nav 216px + in-screen header 56px
+   --------------------------------------------------------------- */
+.app{display:flex;min-height:100vh}
+.nav{
+  width:216px;flex:0 0 216px;background:var(--surface-nav);
+  color:var(--ink-inverse);padding:16px 0;
+}
+.nav-label{
+  font-size:12px;font-weight:500;color:#A9B5C4;
+  padding:0 16px 8px;letter-spacing:.02em;
+}
+.nav ul{list-style:none;margin:0;padding:0}
+.nav a{
+  display:flex;align-items:center;gap:8px;
+  height:40px;padding:0 16px;
+  color:var(--ink-inverse);text-decoration:none;font-size:14px;
+}
+.nav a:hover{background:rgba(255,255,255,.06)}
+.nav a:focus-visible{outline:2px solid var(--nav-ring);outline-offset:-2px}
+.nav li[aria-current="page"] a{
+  position:relative;font-weight:600;
+  background:rgba(255,255,255,.05);
+}
+.nav li[aria-current="page"] a::before{
+  content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;
+  background:var(--nav-indicator);border-radius:0 2px 2px 0;
+}
+.nav-sep{height:1px;background:#3A4656;margin:12px 16px}
+.nav-foot{padding:8px 16px;font-size:12px;color:#A9B5C4}
+
+.main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.header{
+  height:56px;flex:0 0 56px;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;background:var(--surface-raised);
+  border-bottom:1px solid var(--border-hairline);
+}
+.header h1{margin:0;font-size:18px;font-weight:600;line-height:1.35}
+.header-right{display:flex;align-items:center;gap:16px}
+.freshness{font-size:12px;color:var(--ink-secondary)}
+.avatar{
+  width:28px;height:28px;border-radius:9999px;background:var(--surface-sunken);
+  border:1px solid var(--border-hairline);display:inline-flex;
+  align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--ink-secondary);
+}
+.content{padding:24px;max-width:1500px;width:100%}
+
+/* ---------------------------------------------------------------
+   Section scaffolding — DESIGN.md Display / Section Heading
+   EXPERIENCE.md Voice and Tone (terse, numeric, no advice)
+   --------------------------------------------------------------- */
+.state-block{margin:0 0 32px}
+.state-block:last-child{margin-bottom:0}
+.state-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.state-head h2{margin:0;font-size:18px;font-weight:600;line-height:1.35}
+.state-note{font-size:12px;color:var(--ink-secondary)}
+.state-tag{
+  display:inline-block;font-size:12px;font-weight:500;line-height:1.4;
+  padding:2px 8px;border-radius:3px;
+}
+.tag-success{color:var(--up);background:var(--up-surface)}
+.tag-failed{color:var(--down);background:var(--down-surface)}
+.state-rule{height:1px;background:var(--border-hairline);margin:0 0 20px}
+
+.display-title{font-size:28px;font-weight:600;line-height:1.25;letter-spacing:-.01em;margin:0 0 4px}
+
+/* ---------------------------------------------------------------
+   Config form — filter-bar / button / widget-card
+   EXPERIENCE.md: config stays visible after result (no disappear)
+   --------------------------------------------------------------- */
+.card{
+  background:var(--surface-raised);
+  border:1px solid var(--border-hairline);
+  border-radius:6px;
+  padding:16px;
+}
+.card-title{margin:0 0 12px;font-size:18px;font-weight:600;line-height:1.35}
+.filter-bar{
+  display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;
+  background:var(--surface-sunken);
+  border:1px solid var(--border-hairline);
+  border-radius:6px;padding:12px;
+}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;font-weight:500;line-height:1.4;color:var(--ink-secondary)}
+input[type="date"],input[type="text"],select{
+  height:32px;padding:4px 8px;
+  border:1px solid var(--border-strong);border-radius:4px;
+  background:var(--surface-raised);color:var(--ink-primary);
+  font:400 14px/1.5 var(--sans);
+}
+input.mono-input,select.mono-input{font-family:var(--mono);font-size:13px}
+.sep{font-size:12px;color:var(--ink-muted);padding-bottom:8px}
+.field-note{font-size:12px;color:var(--ink-muted)}
+.btn{
+  height:32px;padding:4px 16px;border-radius:4px;cursor:default;
+  font:500 14px/1.5 var(--sans);
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.btn-primary{background:var(--ink-link);color:var(--ink-inverse);border:1px solid var(--ink-link)}
+.btn-secondary{background:var(--surface-raised);color:var(--ink-primary);border:1px solid var(--border-strong)}
+.btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.btn-primary:focus-visible{outline-color:var(--focus-on-fill);outline-offset:-4px;box-shadow:0 0 0 2px #fff}
+.chip-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip-label{font-size:12px;color:var(--ink-secondary)}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;font-weight:500;line-height:1.4;
+  padding:3px 10px;border-radius:9999px;
+  background:var(--surface-hover);color:var(--ink-link);
+  border:1px solid var(--border-hairline);
+}
+.chip::before{content:"保存済み";font-size:11px;color:var(--ink-muted);font-weight:400}
+
+/* ---------------------------------------------------------------
+   Results: 3 panels — backtest-layout / widget-card / chart-frame
+   EXPERIENCE.md: 設定と結果を同じ画面に上下で並べる
+   --------------------------------------------------------------- */
+.results{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.85fr);gap:16px}
+.results-trades{grid-column:1 / -1}
+.panel{
+  background:var(--surface-raised);border:1px solid var(--border-hairline);
+  border-radius:6px;padding:16px;
+}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px}
+.panel h3{margin:0;font-size:18px;font-weight:600;line-height:1.35}
+.status-badge{
+  font-size:12px;font-weight:500;line-height:1.4;
+  padding:2px 8px;border-radius:3px;
+  color:var(--up);background:var(--up-surface);
+}
+
+/* Equity curve — inline SVG, neutral ink line, sunken grid, muted axes */
+.chart-wrap{width:100%}
+svg.curve{display:block;width:100%;height:auto}
+svg.curve text{font:400 11px/1.4 var(--mono);fill:var(--ink-muted)}
+svg.curve .grid{stroke:var(--surface-sunken);stroke-width:1}
+svg.curve .axis{stroke:var(--border-hairline);stroke-width:1}
+svg.curve .line{fill:none;stroke:var(--ink-primary);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+svg.curve .flat{stroke:var(--border-strong);stroke-dasharray:4 3}
+svg.curve .dd{stroke:var(--down);stroke-width:2}
+svg.curve .dot{fill:var(--ink-primary)}
+.chart-caption{margin-top:8px;font-size:12px;color:var(--ink-muted)}
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+.alt-table{margin-top:12px;width:100%;border-collapse:collapse}
+.alt-table caption{text-align:left;font-size:12px;color:var(--ink-secondary);padding-bottom:4px}
+.alt-table th,.alt-table td{
+  padding:4px 8px;border-bottom:1px solid var(--border-hairline);
+  font-size:12px;line-height:1.4;
+}
+.alt-table thead th{background:var(--surface-sunken);font-weight:500;color:var(--ink-secondary)}
+.alt-table td.num,.alt-table th.num{text-align:right}
+
+/* 指標 table — metric-cell: label over value, right aligned, fixed decimals */
+table.metrics{width:100%;border-collapse:collapse}
+table.metrics caption{text-align:left;font-size:12px;color:var(--ink-secondary);padding-bottom:8px}
+table.metrics thead th{
+  background:var(--surface-sunken);
+  font-size:12px;font-weight:500;line-height:1.4;color:var(--ink-secondary);
+  padding:8px;text-align:right;border-bottom:1px solid var(--border-hairline);
+}
+table.metrics thead th:first-child{text-align:left}
+table.metrics td{
+  padding:12px 8px;border-bottom:1px solid var(--border-hairline);
+  text-align:right;vertical-align:top;
+}
+table.metrics tr:last-child td{border-bottom:none}
+table.metrics td:first-child{text-align:left;font-size:14px;font-weight:400}
+.metric-value{
+  display:block;font:600 24px/1.2 var(--mono);letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;
+}
+.up{color:var(--up)}.down{color:var(--down)}
+.metric-sub{display:block;font-size:12px;color:var(--ink-muted);margin-top:2px}
+
+/* 取引ログ — data-table */
+.table-scroll{overflow-x:auto}
+table.trades{width:100%;border-collapse:collapse;min-width:640px}
+table.trades caption{text-align:left;font-size:12px;color:var(--ink-secondary);padding-bottom:8px}
+table.trades thead th{
+  position:sticky;top:0;background:var(--surface-sunken);
+  font-size:12px;font-weight:500;line-height:1.4;color:var(--ink-secondary);
+  padding:8px;border-bottom:1px solid var(--border-hairline);white-space:nowrap;
+}
+table.trades th.num,table.trades td.num{text-align:right}
+table.trades td{
+  height:32px;padding:4px 8px;border-bottom:1px solid var(--border-hairline);
+  font-size:13px;line-height:1.45;
+}
+table.trades tbody tr:last-child td{border-bottom:none}
+table.trades tbody tr:hover{background:var(--surface-hover)}
+.side{font-weight:600}
+.side-buy{color:var(--up)}
+.side-sell{color:var(--down)}
+.table-foot{
+  display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  margin-top:8px;font-size:12px;color:var(--ink-secondary);
+}
+.empty-log{
+  min-height:96px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;
+  color:var(--ink-secondary);font-size:14px;
+}
+.empty-log .hint{font-size:12px;color:var(--ink-muted)}
+.metric-missing{
+  font:600 24px/1.2 var(--mono);letter-spacing:-.02em;color:var(--ink-muted);text-align:right;
+}
+
+/* ---------------------------------------------------------------
+   失敗 state — error-banner / error-fragment (role="alert")
+   EXPERIENCE.md State Patterns: 計算失敗 / 設定は消えない
+   --------------------------------------------------------------- */
+.error-banner{
+  display:flex;gap:12px;align-items:flex-start;
+  background:var(--down-surface);color:var(--down);
+  border:1px solid var(--down);border-radius:6px;padding:12px 16px;
+}
+.error-icon{
+  flex:0 0 auto;width:20px;height:20px;border:1px solid var(--down);border-radius:9999px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font:700 13px/1 var(--mono);
+}
+.error-title{margin:0 0 8px;font-size:18px;font-weight:600;line-height:1.35}
+.error-rows{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}
+.error-rows dt{font-size:12px;font-weight:500;color:var(--down)}
+.error-rows dd{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.err-code,.err-req{font-family:var(--mono);font-size:13px}
+.error-action{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.error-action .caption{color:var(--ink-secondary)}
+
+/* ---------------------------------------------------------------
+   取引0件 state — flattened curve + metrics — + empty-state
+   EXPERIENCE.md State Patterns: 3パネル構成を維持、0 で埋めない
+   --------------------------------------------------------------- */
+.flat-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.85fr);gap:16px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- nav-sidebar — 4 items, current = バックテスト -->
+  <nav class="nav" aria-label="画面ナビゲーション">
+    <div class="nav-label">分析メニュー</div>
+    <ul>
+      <li><a href="#">ダッシュボード</a></li>
+      <li><a href="#">銘柄詳細</a></li>
+      <li><a href="#">スクリーナー</a></li>
+      <li aria-current="page"><a href="#" aria-label="バックテスト、現在の画面">バックテスト</a></li>
+    </ul>
+    <div class="nav-sep"></div>
+    <div class="nav-foot">内部利用 / DMARU<br>JST</div>
+  </nav>
+
+  <div class="main">
+    <!-- in-screen header — 56px -->
+    <header class="header">
+      <h1>バックテスト</h1>
+      <div class="header-right">
+        <span class="freshness">15:42 現在</span>
+        <span class="avatar" aria-label="利用者 DMARU">DM</span>
+      </div>
+    </header>
+
+    <main class="content" id="main">
+
+      <!-- ================================================================
+           STATE 1 — 結果あり (Flow 4 通常系)
+           ================================================================ -->
+      <section class="state-block" aria-labelledby="state1-heading">
+        <div class="state-head">
+          <h2 id="state1-heading">1. 計算完了</h2>
+          <span class="state-tag tag-success">完了</span>
+          <span class="state-note">2025-01-01〜2025-12-31 / JST / 四捨五入</span>
+        </div>
+        <div class="state-rule"></div>
+
+        <p class="display-title">バックテスト結果</p>
+        <p class="caption">期間 2025-01-01〜2025-12-31 · 初期資金 1,000,000 円 · 売買ルール 基本戦略 · 実行 15:42</p>
+
+        <!-- 設定フォーム：結果が出ても消えない -->
+        <div class="card" style="margin-top:16px" aria-labelledby="config1">
+          <h2 class="card-title" id="config1">設定</h2>
+          <form class="filter-bar" aria-label="バックテスト条件">
+            <div class="field">
+              <label for="s1-start">期間（開始）</label>
+              <input class="mono-input" id="s1-start" type="date" value="2025-01-01">
+            </div>
+            <div class="sep" aria-hidden="true">〜</div>
+            <div class="field">
+              <label for="s1-end">期間（終了）</label>
+              <input class="mono-input" id="s1-end" type="date" value="2025-12-31">
+            </div>
+            <div class="field">
+              <label for="s1-capital">初期資金（円）</label>
+              <input class="mono-input" id="s1-capital" type="text" inputmode="numeric" value="1,000,000">
+            </div>
+            <div class="field">
+              <label for="s1-rule">売買ルール</label>
+              <select id="s1-rule">
+                <option selected>基本戦略</option>
+                <option>移動平均クロス</option>
+                <option>モメンタム</option>
+              </select>
+            </div>
+            <div class="field">
+              <label aria-hidden="true">&nbsp;</label>
+              <button class="btn btn-primary" type="button">実行</button>
+            </div>
+          </form>
+          <div class="chip-row">
+            <span class="chip-label">保存済み条件</span>
+            <span class="chip">基本戦略</span>
+            <span class="field-note">条件は sia:v1:backtest:conditions に保存</span>
+          </div>
+        </div>
+
+        <!-- 結果：3パネル -->
+        <div class="results" style="margin-top:16px" aria-labelledby="result1-heading">
+          <h2 class="sr-only" id="result1-heading" tabindex="-1">計算結果 3パネル：資産曲線、評価指標、取引ログ</h2>
+
+          <!-- パネル1: 資産曲線（inline SVG, 外部チャートライブラリなし） -->
+          <section class="panel" aria-labelledby="curve1">
+            <div class="panel-head">
+              <h3 id="curve1">資産曲線</h3>
+              <span class="status-badge">完了 15:42</span>
+            </div>
+            <div class="chart-wrap">
+              <svg class="curve" viewBox="0 0 680 260" role="img" tabindex="0"
+                   aria-label="資産曲線。2025-01 の 1,000,000 円から 2025-12 の 1,186,000 円へ上昇。途中 2025-04 と 2025-09 に下落区間あり。">
+                <!-- grid -->
+                <line class="grid" x1="56" y1="20"  x2="660" y2="20"/>
+                <line class="grid" x1="56" y1="75"  x2="660" y2="75"/>
+                <line class="grid" x1="56" y1="130" x2="660" y2="130"/>
+                <line class="grid" x1="56" y1="185" x2="660" y2="185"/>
+                <!-- axes -->
+                <line class="axis" x1="56" y1="220" x2="660" y2="220"/>
+                <line class="axis" x1="56" y1="20"  x2="56"  y2="220"/>
+                <!-- Y labels (円) -->
+                <text x="50" y="24"  text-anchor="end">1,200,000</text>
+                <text x="50" y="79"  text-anchor="end">1,100,000</text>
+                <text x="50" y="134" text-anchor="end">1,000,000</text>
+                <text x="50" y="189" text-anchor="end">900,000</text>
+                <!-- X labels (YYYY-MM) -->
+                <text x="56"  y="238" text-anchor="middle">2025-01</text>
+                <text x="140" y="238" text-anchor="middle">2025-03</text>
+                <text x="224" y="238" text-anchor="middle">2025-05</text>
+                <text x="308" y="238" text-anchor="middle">2025-07</text>
+                <text x="392" y="238" text-anchor="middle">2025-09</text>
+                <text x="476" y="238" text-anchor="middle">2025-11</text>
+                <text x="560" y="238" text-anchor="middle">2025-12</text>
+                <!-- drawdown区间 (accent, with textual companion in aria-label/caption) -->
+                <line class="dd" x1="150" y1="112" x2="188" y2="149"/>
+                <line class="dd" x1="370" y1="70"  x2="404" y2="104"/>
+                <!-- equity line: rises with two drawdowns -->
+                <polyline class="line" points="
+                  56,134 80,128 104,118 128,112 152,112 176,133 188,149 212,142
+                  236,128 260,120 284,108 308,100 332,92 356,80 380,70 404,104
+                  428,98 452,88 476,76 500,68 524,58 548,50 572,44 596,38 620,30 644,27"/>
+                <!-- endpoint -->
+                <circle class="dot" cx="644" cy="27" r="3"/>
+                <text x="650" y="24" text-anchor="end" style="fill:var(--ink-primary)">1,186,000</text>
+              </svg>
+            </div>
+            <p class="chart-caption">終値 1,186,000 円（+18.6%） · 下落区間 2025-04 / 2025-09 は最大ドローダウン -8.3% を含む</p>
+            <table class="alt-table">
+              <caption>テキスト代替（期間・評価額）</caption>
+              <thead><tr><th scope="col">期間</th><th scope="col" class="num">評価額（円）</th></tr></thead>
+              <tbody>
+                <tr><td>2025-01</td><td class="num">1,000,000</td></tr>
+                <tr><td>2025-04</td><td class="num">928,000</td></tr>
+                <tr><td>2025-09</td><td class="num">1,052,000</td></tr>
+                <tr><td>2025-12</td><td class="num">1,186,000</td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <!-- パネル2: 評価指標 -->
+          <section class="panel" aria-labelledby="metrics1">
+            <div class="panel-head"><h3 id="metrics1">評価指標</h3></div>
+            <table class="metrics">
+              <caption>期間 2025-01-01〜2025-12-31 / 四捨五入</caption>
+              <thead><tr><th scope="col">指標</th><th scope="col">値</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>シャープレシオ</td>
+                  <td><span class="metric-value">1.24</span><span class="metric-sub">年率換算</span></td>
+                </tr>
+                <tr>
+                  <td>最大ドローダウン</td>
+                  <td><span class="metric-value down">−8.3%</span><span class="metric-sub">2025-09 · Down</span></td>
+                </tr>
+                <tr>
+                  <td>年間リターン</td>
+                  <td><span class="metric-value up">+18.6%</span><span class="metric-sub">2025-01〜2025-12 · Up</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <!-- パネル3: 取引ログ -->
+          <section class="panel results-trades" aria-labelledby="trades1">
+            <div class="panel-head">
+              <h3 id="trades1">取引ログ</h3>
+              <button class="btn btn-secondary" type="button" aria-label="取引ログをCSV出力">CSV 出力</button>
+            </div>
+            <div class="table-scroll" role="region" tabindex="0" aria-label="取引ログ、横スクロール可能">
+              <table class="trades">
+                <caption>約定日時は JST / 並び順：日時の昇順</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" aria-sort="ascending">日時 ▲</th>
+                    <th scope="col">銘柄</th>
+                    <th scope="col">売買</th>
+                    <th scope="col" class="num">数量</th>
+                    <th scope="col" class="num">価格（円）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td class="num">2025-01-14 09:12</td><td>7203 トヨタ</td><td class="side side-buy">買</td><td class="num">100</td><td class="num">2,845</td></tr>
+                  <tr><td class="num">2025-02-27 14:36</td><td>8306 三菱UFJ</td><td class="side side-sell">売</td><td class="num">200</td><td class="num">1,762</td></tr>
+                  <tr><td class="num">2025-04-18 10:05</td><td>6758 ソニーG</td><td class="side side-buy">買</td><td class="num">50</td><td class="num">3,910</td></tr>
+                  <tr><td class="num">2025-07-09 13:20</td><td>7203 トヨタ</td><td class="side side-sell">売</td><td class="num">100</td><td class="num">3,012</td></tr>
+                  <tr><td class="num">2025-09-11 11:48</td><td>9984 ソフトバンクG</td><td class="side side-buy">買</td><td class="num">30</td><td class="num">9,180</td></tr>
+                  <tr><td class="num">2025-12-19 15:02</td><td>6758 ソニーG</td><td class="side side-sell">売</td><td class="num">50</td><td class="num">4,220</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-foot"><span>6 件（1–6 件目）</span><span>更新 15:42</span></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           STATE 2 — 計算失敗 (error-fragment / role=alert)
+           設定フォームは入力保持のまま
+           ================================================================ -->
+      <section class="state-block" aria-labelledby="state2-heading">
+        <div class="state-head">
+          <h2 id="state2-heading">2. 計算失敗</h2>
+          <span class="state-tag tag-failed">失敗</span>
+          <span class="state-note">設定は保持 / 再入力不要</span>
+        </div>
+        <div class="state-rule"></div>
+
+        <div class="card" aria-labelledby="config2">
+          <h2 class="card-title" id="config2">設定</h2>
+          <form class="filter-bar" aria-label="バックテスト条件（失敗時も保持）">
+            <div class="field">
+              <label for="s2-start">期間（開始）</label>
+              <input class="mono-input" id="s2-start" type="date" value="2025-01-01">
+            </div>
+            <div class="sep" aria-hidden="true">〜</div>
+            <div class="field">
+              <label for="s2-end">期間（終了）</label>
+              <input class="mono-input" id="s2-end" type="date" value="2025-12-31">
+            </div>
+            <div class="field">
+              <label for="s2-capital">初期資金（円）</label>
+              <input class="mono-input" id="s2-capital" type="text" inputmode="numeric" value="1,000,000">
+            </div>
+            <div class="field">
+              <label for="s2-rule">売買ルール</label>
+              <select id="s2-rule">
+                <option selected>基本戦略</option>
+                <option>移動平均クロス</option>
+                <option>モメンタム</option>
+              </select>
+            </div>
+            <div class="field">
+              <label aria-hidden="true">&nbsp;</label>
+              <button class="btn btn-primary" type="button">実行</button>
+            </div>
+          </form>
+          <div class="chip-row">
+            <span class="chip-label">保存済み条件</span>
+            <span class="chip">基本戦略</span>
+          </div>
+        </div>
+
+        <!-- role="alert" のエラーフラグメント（画面全体は止めない） -->
+        <div class="error-banner" role="alert" style="margin-top:16px" aria-labelledby="err2-title">
+          <span class="error-icon" aria-hidden="true">!</span>
+          <div>
+            <h3 class="error-title" id="err2-title">計算失敗</h3>
+            <dl class="error-rows">
+              <dt>コード</dt><dd class="err-code">BT-CALC-5001</dd>
+              <dt>メッセージ</dt><dd>価格データの取得に失敗。計算を完了できませんでした。</dd>
+              <dt>request_id</dt><dd class="err-req">req_20251124_1542_bt01</dd>
+            </dl>
+            <div class="error-action">
+              <button class="btn btn-secondary" type="button">再試行</button>
+              <span class="caption">設定は変更せず再実行します</span>
+            </div>
+          </div>
+        </div>
+        <p class="caption" style="margin-top:8px">他の領域は通常表示を継続 · 15:42 現在</p>
+      </section>
+
+      <!-- ================================================================
+           STATE 3 — 取引0件 / 資産曲線フラット
+           3パネル構成を維持、ログは「取引はありません。」指標は —
+           ================================================================ -->
+      <section class="state-block" aria-labelledby="state3-heading">
+        <div class="state-head">
+          <h2 id="state3-heading">3. 取引0件 / 資産曲線フラット</h2>
+          <span class="state-tag tag-success">完了</span>
+          <span class="state-note">3パネル構成を維持 / 0 で埋めない</span>
+        </div>
+        <div class="state-rule"></div>
+
+        <div class="card" aria-labelledby="config3">
+          <h2 class="card-title" id="config3">設定</h2>
+          <form class="filter-bar" aria-label="バックテスト条件">
+            <div class="field">
+              <label for="s3-start">期間（開始）</label>
+              <input class="mono-input" id="s3-start" type="date" value="2025-01-01">
+            </div>
+            <div class="sep" aria-hidden="true">〜</div>
+            <div class="field">
+              <label for="s3-end">期間（終了）</label>
+              <input class="mono-input" id="s3-end" type="date" value="2025-12-31">
+            </div>
+            <div class="field">
+              <label for="s3-capital">初期資金（円）</label>
+              <input class="mono-input" id="s3-capital" type="text" inputmode="numeric" value="1,000,000">
+            </div>
+            <div class="field">
+              <label for="s3-rule">売買ルール</label>
+              <select id="s3-rule">
+                <option>基本戦略</option>
+                <option selected>モメンタム</option>
+                <option>移動平均クロス</option>
+              </select>
+            </div>
+            <div class="field">
+              <label aria-hidden="true">&nbsp;</label>
+              <button class="btn btn-primary" type="button">実行</button>
+            </div>
+          </form>
+          <div class="chip-row">
+            <span class="chip-label">保存済み条件</span>
+            <span class="chip">モメンタム</span>
+          </div>
+        </div>
+
+        <div class="flat-grid" style="margin-top:16px" aria-labelledby="result3-heading">
+          <h2 class="sr-only" id="result3-heading" tabindex="-1">計算結果 3パネル：フラットな資産曲線、指標 —、取引なし</h2>
+          <section class="panel" aria-labelledby="curve3">
+            <div class="panel-head"><h3 id="curve3">資産曲線</h3><span class="status-badge">完了 15:42</span></div>
+            <svg class="curve" viewBox="0 0 560 220" role="img" tabindex="0"
+                 aria-label="資産曲線はフラット。2025-01 から 2025-12 まで 1,000,000 円で変動なし。">
+              <line class="grid" x1="56" y1="30"  x2="540" y2="30"/>
+              <line class="grid" x1="56" y1="90"  x2="540" y2="90"/>
+              <line class="grid" x1="56" y1="150" x2="540" y2="150"/>
+              <line class="axis" x1="56" y1="180" x2="540" y2="180"/>
+              <line class="axis" x1="56" y1="30"  x2="56"  y2="180"/>
+              <text x="50" y="34"  text-anchor="end">1,200,000</text>
+              <text x="50" y="94"  text-anchor="end">1,100,000</text>
+              <text x="50" y="154" text-anchor="end">1,000,000</text>
+              <line class="flat" x1="56" y1="150" x2="540" y2="150"/>
+              <text x="56"  y="198" text-anchor="middle">2025-01</text>
+              <text x="298" y="198" text-anchor="middle">2025-07</text>
+              <text x="540" y="198" text-anchor="middle">2025-12</text>
+            </svg>
+            <p class="chart-caption">評価額 1,000,000 円（変動なし）</p>
+          </section>
+
+          <section class="panel" aria-labelledby="metrics3">
+            <div class="panel-head"><h3 id="metrics3">評価指標</h3></div>
+            <table class="metrics">
+              <caption>データなしは — （0 と表示しない）</caption>
+              <thead><tr><th scope="col">指標</th><th scope="col">値</th></tr></thead>
+              <tbody>
+                <tr><td>シャープレシオ</td><td><span class="metric-missing">—</span></td></tr>
+                <tr><td>最大ドローダウン</td><td><span class="metric-missing">—</span></td></tr>
+                <tr><td>年間リターン</td><td><span class="metric-missing">—</span></td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="panel flat-grid-panel" aria-labelledby="trades3" style="grid-column:1 / -1">
+            <div class="panel-head">
+              <h3 id="trades3">取引ログ</h3>
+              <button class="btn btn-secondary" type="button" aria-label="取引ログをCSV出力">CSV 出力</button>
+            </div>
+            <div class="table-scroll" role="region" tabindex="0" aria-label="取引ログ、0件">
+              <table class="trades">
+                <caption>0件（1–0 件目）</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">日時</th><th scope="col">銘柄</th><th scope="col">売買</th>
+                    <th scope="col" class="num">数量</th><th scope="col" class="num">価格（円）</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="empty-log">
+              <span>取引はありません。</span>
+              <span class="hint">条件を変更して再実行</span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

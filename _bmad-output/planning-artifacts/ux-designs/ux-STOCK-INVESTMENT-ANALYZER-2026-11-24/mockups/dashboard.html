@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ダッシュボード — 画面モックアップ</title>
+<!--
+  準拠スパイン（読み取り専用）:
+  - EXPERIENCE.md § Information Architecture — ダッシュボード `/`、フラグメント /indices /portfolio /news、左固定ナビ＋画面内ヘッダ
+  - EXPERIENCE.md § Component Patterns — ウィジェットカスタマイズ（widget-card ＋ reorder-grip）／データテーブル（data-table）／エラーフラグメント（部分 → inline error-banner、再試行は1つ）
+  - EXPERIENCE.md § State Patterns — 部分失敗（指数／ニュース）：成功ウィジェットは通常表示、失敗ウィジェットのみ差し替え。鮮度：最終成功時刻を現在時刻と混同させない
+  - EXPERIENCE.md § Voice and Tone — `15:42 現在`／`取得完了 15:42`／`取得失敗。再試行`／欠損は `—`／`JST`、`四捨五入` を明記
+  - DESIGN.md — surface-nav #1B2430、surface-base #F7F8FA、up #0C6C4A、down #B42318、nav-active-indicator #B9D6F2、等幅数値・右寄せ・固定小数
+-->
+<style>
+/* 準拠セクション: EXPERIENCE § IA / § Voice and Tone / § Component Patterns（ウィジェットカスタマイズ・データテーブル・エラーフラグメント）/ § State Patterns（部分失敗・鮮度）。視覚トークンは DESIGN.md。 */
+:root{
+  --surface-base:#F7F8FA; --surface-raised:#FFFFFF; --surface-sunken:#EEF1F5;
+  --surface-nav:#1B2430; --surface-hover:#E8F0F7;
+  --border-hairline:#D9DEE6; --border-strong:#7A8698;
+  --ink-primary:#1B2430; --ink-secondary:#4A5666; --ink-muted:#5C6978;
+  --ink-inverse:#FFFFFF; --ink-link:#2B5F8A;
+  --up:#0C6C4A; --up-surface:#E8F5EE;
+  --down:#B42318; --down-surface:#FDECEA;
+  --warning:#8A5A00;
+  --focus-ring:#163A57; --nav-focus-ring:#B9D6F2; --nav-active-indicator:#B9D6F2;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--surface-sunken);color:var(--ink-primary);font-family:var(--sans);font-size:14px;line-height:1.5;padding:24px}
+.mockup{max-width:1320px;margin:0 auto}
+.mockup-caption{font-size:12px;color:var(--ink-secondary);margin:0 0 8px}
+.mockup-caption strong{font-weight:600;color:var(--ink-primary)}
+.mockup-section{margin:0 0 32px}
+
+/* ブラウザフレーム：左固定ナビ 216px ＋ 画面内ヘッダ 56px */
+.screen{display:flex;min-height:728px;background:var(--surface-base);border:1px solid var(--border-hairline);border-radius:6px;overflow:hidden}
+.sidebar{flex:0 0 216px;width:216px;background:var(--surface-nav);color:var(--ink-inverse);padding:16px 0}
+.brand{font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--nav-active-indicator);padding:0 20px 16px}
+.sidebar ul{list-style:none;margin:0;padding:0}
+.sidebar a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px 0 0;color:var(--ink-inverse);text-decoration:none;font-size:14px;border-left:3px solid transparent}
+.sidebar a.active{font-weight:600;border-left-color:var(--nav-active-indicator)}
+.sidebar a:focus-visible{outline:2px solid var(--nav-focus-ring);outline-offset:-2px}
+.nav-indicator{width:20px;text-align:center;font-size:12px;color:var(--nav-active-indicator)}
+.screen-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.screen-header{height:56px;flex:0 0 56px;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--surface-raised);border-bottom:1px solid var(--border-hairline)}
+.screen-header h1{font-size:28px;font-weight:600;line-height:1.25;letter-spacing:-.01em;margin:0;white-space:nowrap}
+.header-spacer{flex:1}
+.header-meta{font-size:12px;color:var(--ink-secondary);white-space:nowrap}
+.header-note{font-size:12px;color:var(--warning);white-space:nowrap}
+.badge{display:inline-flex;align-items:center;font-size:12px;font-weight:500;line-height:1.4;padding:3px 8px;border-radius:3px;white-space:nowrap}
+.badge.success{color:var(--up);background:var(--up-surface)}
+.btn{font:inherit;font-size:14px;line-height:1.4;padding:8px 16px;border-radius:4px;cursor:pointer}
+.btn-primary{background:var(--ink-link);color:var(--ink-inverse);border:1px solid var(--ink-link)}
+.btn-secondary{background:var(--surface-raised);color:var(--ink-primary);border:1px solid var(--border-strong)}
+.btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+
+/* ウィジェットグリッド: 1200–1920px は3カラム、保有テーブルは全幅 */
+.widget-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:16px;align-items:start}
+.widget-grid .span-all{grid-column:1/-1}
+.card{background:var(--surface-raised);border:1px solid var(--border-hairline);border-radius:6px;padding:16px;min-width:0}
+.card.fixed-height{min-height:216px}
+.card-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.card-title{font-size:18px;font-weight:600;line-height:1.35;margin:0;flex:1}
+.grip{display:inline-grid;grid-template-columns:repeat(2,3px);grid-template-rows:repeat(3,3px);gap:3px;padding:4px;border-radius:3px;flex:0 0 auto}
+.grip i{width:3px;height:3px;border-radius:9999px;background:var(--border-strong)}
+.grip:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.caption{font-size:12px;font-weight:400;line-height:1.4;color:var(--ink-muted);margin:8px 0 0}
+
+/* 主要数値セル */
+.metric-label{display:block;font-size:12px;font-weight:500;color:var(--ink-secondary)}
+.metric-value{font-family:var(--mono);font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.02em;margin-top:8px;white-space:nowrap}
+.metric-value .unit{font-size:14px;font-weight:400}
+.delta{font-family:var(--mono);font-size:14px;font-weight:600;margin-top:8px;white-space:nowrap}
+.delta.up{color:var(--up)}
+.delta.down{color:var(--down)}
+
+/* データテーブル：数値は等幅・右寄せ・固定小数 */
+.table-scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{background:var(--surface-sunken);font-size:12px;font-weight:500;color:var(--ink-secondary);text-align:left;padding:0 8px;height:32px;white-space:nowrap;border-bottom:1px solid var(--border-hairline)}
+thead th.num{text-align:right}
+thead th .sort{color:var(--ink-secondary);font-size:11px;margin-left:4px}
+tbody td{height:32px;padding:0 8px;border-bottom:1px solid var(--border-hairline);white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-hover)}
+td.num{font-family:var(--mono);font-size:13px;letter-spacing:-.01em;text-align:right;font-variant-numeric:tabular-nums}
+td.missing{color:var(--ink-muted)}
+td .up{color:var(--up)}
+td .down{color:var(--down)}
+.table-footer{display:flex;justify-content:space-between;gap:16px;margin-top:8px}
+.table-footer span{font-size:12px;color:var(--ink-muted)}
+
+/* ニュースリスト */
+.news-list{list-style:none;margin:0;padding:0}
+.news-list li{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--border-hairline);font-size:14px}
+.news-list li:last-child{border-bottom:none}
+.news-list time{font-family:var(--mono);font-size:12px;color:var(--ink-muted);flex:0 0 40px}
+
+/* 部分失敗：error-banner（inline）が失敗ウィジェットのスロットを占める。他ウィジェットは通常表示 */
+.error-slot{background:var(--down-surface);border:1px solid var(--down);border-radius:6px;padding:16px;min-height:216px}
+.error-slot:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.error-head{display:flex;align-items:center;gap:8px}
+.error-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid var(--down);border-radius:9999px;color:var(--down);font-weight:600;font-size:12px;flex:0 0 auto}
+.error-title{font-size:18px;font-weight:600;line-height:1.35;margin:0;color:var(--down)}
+.error-message{font-size:14px;line-height:1.5;color:var(--down);margin:12px 0 0}
+.error-meta{display:grid;grid-template-columns:82px minmax(0,1fr);gap:4px 8px;margin:12px 0 0;font-size:12px}
+.error-meta dt{color:var(--ink-secondary)}
+.error-meta dd{margin:0;color:var(--ink-primary);overflow-wrap:anywhere}
+.error-meta .mono{font-family:var(--mono)}
+.error-slot .caption{color:var(--ink-secondary)}
+.error-slot .btn{margin-top:12px}
+
+@media(max-width:900px){
+  .widget-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .screen{flex-direction:column}
+  .sidebar{flex:0 0 auto;width:100%;display:flex;align-items:center;padding:8px 12px}
+  .brand{padding:0 12px 0 0}
+  .sidebar ul{display:flex;flex-wrap:wrap;gap:8px}
+  .sidebar a{border-left:none;border-bottom:2px solid transparent;min-height:36px;padding:0 8px 4px}
+  .sidebar a.active{border-bottom-color:var(--nav-active-indicator)}
+}
+</style>
+</head>
+<body>
+<div class="mockup">
+
+  <!-- 画面1: 通常表示 -->
+  <section class="mockup-section">
+    <p class="mockup-caption"><strong>画面 1 — 通常表示</strong> ／ ダッシュボード `/`。評価額・保有・指数・ニュースの4ウィジェットが揃った状態。</p>
+    <div class="screen">
+      <nav class="sidebar" aria-label="画面ナビゲーション">
+        <div class="brand">SIA</div>
+        <ul>
+          <li><a href="#" class="active" aria-current="page"><span class="nav-indicator" aria-hidden="true">▪</span>ダッシュボード</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>銘柄詳細</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>スクリーニング</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>バックテスト</a></li>
+        </ul>
+      </nav>
+      <div class="screen-main">
+        <header class="screen-header">
+          <h1>ダッシュボード</h1>
+          <span class="header-meta">15:42 現在</span>
+          <span class="badge success">取得完了 15:42</span>
+          <span class="header-spacer"></span>
+          <button type="button" class="btn btn-primary">データ取得</button>
+        </header>
+        <div class="widget-grid">
+
+          <section class="card fixed-height" aria-labelledby="val-1">
+            <div class="card-head">
+              <h2 class="card-title" id="val-1">評価額</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <span class="metric-label">保有評価額</span>
+            <div class="metric-value">12,480,300 <span class="unit">円</span></div>
+            <div class="delta up">(▲ +1.24%)</div>
+            <p class="caption">2026-11-24 · JST · 15:42 現在 · 円未満は四捨五入</p>
+          </section>
+
+          <section class="card fixed-height" aria-labelledby="idx-1">
+            <div class="card-head">
+              <h2 class="card-title" id="idx-1">主要インデックス</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">指数</th><th scope="col" class="num">現在値</th><th scope="col" class="num">前日比</th></tr></thead>
+                <tbody>
+                  <tr><td>日経225</td><td class="num">39,285.42</td><td class="num"><span class="up">▲ +186.35 (+0.48%)</span></td></tr>
+                  <tr><td>TOPIX</td><td class="num">2,741.86</td><td class="num"><span class="up">▲ +12.44 (+0.46%)</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="caption">15:42 現在 · JST</p>
+          </section>
+
+          <section class="card fixed-height" aria-labelledby="news-1">
+            <div class="card-head">
+              <h2 class="card-title" id="news-1">最新ニュース</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <ul class="news-list">
+              <li><time datetime="2026-11-24T15:36">15:36</time><span>日経225、前日比186円高で取引を終えた。</span></li>
+              <li><time datetime="2026-11-24T14:52">14:52</time><span>ソニーグループ、決算説明会の資料を公開。</span></li>
+              <li><time datetime="2026-11-24T13:20">13:20</time><span>三菱UFJ FG、自己株買いの進捗を開示。</span></li>
+            </ul>
+            <p class="caption">取得完了 15:42 · 3件</p>
+          </section>
+
+          <section class="card span-all" aria-labelledby="hold-1">
+            <div class="card-head">
+              <h2 class="card-title" id="hold-1">保有銘柄</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr>
+                  <th scope="col">銘柄</th>
+                  <th scope="col" class="num">数量</th>
+                  <th scope="col" class="num">現在値</th>
+                  <th scope="col" class="num" aria-sort="descending">評価額<span class="sort" aria-hidden="true">▼</span></th>
+                  <th scope="col" class="num">損益</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td>7203 トヨタ自動車</td><td class="num">2,000</td><td class="num">2,845.0</td><td class="num">5,690,000</td><td class="num"><span class="up">+68,000 (+1.21%)</span></td></tr>
+                  <tr><td>6758 ソニーグループ</td><td class="num">1,000</td><td class="num">3,720.0</td><td class="num">3,720,000</td><td class="num"><span class="down">−88,000 (−2.31%)</span></td></tr>
+                  <tr><td>8306 三菱UFJ FG</td><td class="num">1,700</td><td class="num">1,805.5</td><td class="num">3,069,350</td><td class="num"><span class="up">+92,000 (+3.09%)</span></td></tr>
+                  <tr><td>9984 ソフトバンクG</td><td class="num">100</td><td class="num missing">—</td><td class="num missing">—</td><td class="num missing">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-footer">
+              <span>データなしは — と表示。数量は株、金額は円。</span>
+              <span>4 件（1–4 件目） · 15:42 現在</span>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 画面2: 部分失敗（指数ウィジェットのみ差し替え、他は通常表示） -->
+  <section class="mockup-section">
+    <p class="mockup-caption"><strong>画面 2 — 部分失敗</strong> ／ 指数フラグメントの取得失敗。評価額・保有・ニュースは通常表示のまま、失敗スロットだけを <code>partials/error.html</code> 相当に差し替え（高さ固定でノーシフト）。</p>
+    <div class="screen">
+      <nav class="sidebar" aria-label="画面ナビゲーション">
+        <div class="brand">SIA</div>
+        <ul>
+          <li><a href="#" class="active" aria-current="page"><span class="nav-indicator" aria-hidden="true">▪</span>ダッシュボード</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>銘柄詳細</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>スクリーニング</a></li>
+          <li><a href="#"><span class="nav-indicator" aria-hidden="true"></span>バックテスト</a></li>
+        </ul>
+      </nav>
+      <div class="screen-main">
+        <header class="screen-header">
+          <h1>ダッシュボード</h1>
+          <span class="header-meta">15:42 現在</span>
+          <span class="header-note">指数 最終成功 15:39</span>
+          <span class="badge success">取得完了 15:42</span>
+          <span class="header-spacer"></span>
+          <button type="button" class="btn btn-primary">データ取得</button>
+        </header>
+        <div class="widget-grid">
+
+          <section class="card fixed-height" aria-labelledby="val-2">
+            <div class="card-head">
+              <h2 class="card-title" id="val-2">評価額</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <span class="metric-label">保有評価額</span>
+            <div class="metric-value">12,480,300 <span class="unit">円</span></div>
+            <div class="delta up">(▲ +1.24%)</div>
+            <p class="caption">2026-11-24 · JST · 15:42 現在 · 円未満は四捨五入</p>
+          </section>
+
+          <section class="error-slot" role="alert" tabindex="-1" aria-labelledby="err-2">
+            <div class="error-head">
+              <span class="error-icon" aria-hidden="true">!</span>
+              <h2 class="error-title" id="err-2">取得失敗</h2>
+            </div>
+            <dl class="error-meta">
+              <dt>コード</dt><dd class="mono">E-504</dd>
+              <dt>メッセージ</dt><dd>指数データの取得に応答がありませんでした。</dd>
+              <dt>request_id</dt><dd class="mono">req_01J9Q7ZP3K2M8N7</dd>
+            </dl>
+            <p class="caption">指数は最終成功 15:39 · JST。取得失敗。再試行。</p>
+            <button type="button" class="btn btn-secondary">再試行</button>
+          </section>
+
+          <section class="card fixed-height" aria-labelledby="news-2">
+            <div class="card-head">
+              <h2 class="card-title" id="news-2">最新ニュース</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <ul class="news-list">
+              <li><time datetime="2026-11-24T15:36">15:36</time><span>日経225、前日比186円高で取引を終えた。</span></li>
+              <li><time datetime="2026-11-24T14:52">14:52</time><span>ソニーグループ、決算説明会の資料を公開。</span></li>
+              <li><time datetime="2026-11-24T13:20">13:20</time><span>三菱UFJ FG、自己株買いの進捗を開示。</span></li>
+            </ul>
+            <p class="caption">取得完了 15:42 · 3件</p>
+          </section>
+
+          <section class="card span-all" aria-labelledby="hold-2">
+            <div class="card-head">
+              <h2 class="card-title" id="hold-2">保有銘柄</h2>
+              <span class="grip" role="img" aria-label="並び替え" title="並び替え（Space で掴み、矢印キーで移動）"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr>
+                  <th scope="col">銘柄</th>
+                  <th scope="col" class="num">数量</th>
+                  <th scope="col" class="num">現在値</th>
+                  <th scope="col" class="num" aria-sort="descending">評価額<span class="sort" aria-hidden="true">▼</span></th>
+                  <th scope="col" class="num">損益</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td>7203 トヨタ自動車</td><td class="num">2,000</td><td class="num">2,845.0</td><td class="num">5,690,000</td><td class="num"><span class="up">+68,000 (+1.21%)</span></td></tr>
+                  <tr><td>6758 ソニーグループ</td><td class="num">1,000</td><td class="num">3,720.0</td><td class="num">3,720,000</td><td class="num"><span class="down">−88,000 (−2.31%)</span></td></tr>
+                  <tr><td>8306 三菱UFJ FG</td><td class="num">1,700</td><td class="num">1,805.5</td><td class="num">3,069,350</td><td class="num"><span class="up">+92,000 (+3.09%)</span></td></tr>
+                  <tr><td>9984 ソフトバンクG</td><td class="num">100</td><td class="num missing">—</td><td class="num missing">—</td><td class="num missing">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-footer">
+              <span>データなしは — と表示。数量は株、金額は円。</span>
+              <span>4 件（1–4 件目） · 15:42 現在</span>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
