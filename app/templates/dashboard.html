@@ -4,12 +4,43 @@
 
 {% block content %}
 {# サーバ描画のノーシフト骨格。差し替え前後で高さを変えない。#}
-<div class="dashboard-grid" aria-busy="true" data-dashboard>
+{# Story 1.6: Alpine のローカル状態で表示／並びを control する。#}
+{# x-for は使わず初期 HTML の骨格を残す。並びは実 DOM（appendChild）で#}
+{# 並べ替えるため CSS order は使わない（視覚順＝DOM 順＝Tab 順）。#}
+<div class="dashboard-grid" aria-busy="true" data-dashboard data-widget-container
+     x-data="dashboardWidgets()">
+    {# 並び替え完了の polite 告知（1回だけ）。状態 tick とは別チャンネル。#}
+    <div class="visually-hidden" aria-live="polite" data-widget-announcement
+         x-text="announcement"></div>
 
     <section class="widget-card dashboard-widget dashboard-widget--valuation"
-             id="widget-valuation" aria-labelledby="widget-valuation-title"
-             style="min-height: var(--widget-valuation-height);">
-        <h2 class="widget-card__title" id="widget-valuation-title">評価額</h2>
+             id="widget-valuation" data-widget-id="valuation" aria-labelledby="widget-valuation-title"
+             style="min-height: var(--widget-valuation-height);"
+             x-bind:hidden="isHidden('valuation')"
+             x-bind:data-widget-grabbed="isGrabbed('valuation') ? 'true' : null"
+             x-bind:data-widget-hidden="isHidden('valuation') ? 'true' : null"
+             x-on:keydown="onKeydown('valuation', $event)">
+        <div class="widget-card__head">
+            <h2 class="widget-card__title" id="widget-valuation-title">評価額</h2>
+            <div class="widget-controls" role="group" aria-label="評価額の表示と並び操作">
+                <button type="button" class="widget-reorder-btn"
+                        data-widget-grip="valuation" aria-label="評価額を掴む／離す（Space）"
+                        title="Space で掴み、矢印キーで移動、Enter で確定、Esc で取消"
+                        x-on:click="toggleGrab('valuation', $event)"
+                        x-bind:aria-pressed="isGrabbed('valuation') ? 'true' : 'false'">⋮⋮</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="評価額を上へ移動"
+                        x-on:click="moveUp('valuation')">↑</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="評価額を下へ移動"
+                        x-on:click="moveDown('valuation')">↓</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="評価額の表示を切り替える"
+                        data-widget-visible
+                        x-on:click="toggleVisible('valuation', $event)"
+                        x-bind:aria-pressed="!isHidden('valuation') ? 'true' : 'false'">表示</button>
+            </div>
+        </div>
         <div class="widget-card__body"
              hx-get="/fragments/dashboard/valuation"
              hx-trigger="load"
@@ -24,9 +55,33 @@
     </section>
 
     <section class="widget-card dashboard-widget dashboard-widget--holdings"
-             id="widget-holdings" aria-labelledby="widget-holdings-title"
-             style="min-height: var(--widget-holdings-height);">
-        <h2 class="widget-card__title" id="widget-holdings-title">保有明細</h2>
+             id="widget-holdings" data-widget-id="holdings" aria-labelledby="widget-holdings-title"
+             style="min-height: var(--widget-holdings-height);"
+             x-bind:hidden="isHidden('holdings')"
+             x-bind:data-widget-grabbed="isGrabbed('holdings') ? 'true' : null"
+             x-bind:data-widget-hidden="isHidden('holdings') ? 'true' : null"
+             x-on:keydown="onKeydown('holdings', $event)">
+        <div class="widget-card__head">
+            <h2 class="widget-card__title" id="widget-holdings-title">保有明細</h2>
+            <div class="widget-controls" role="group" aria-label="保有明細の表示と並び操作">
+                <button type="button" class="widget-reorder-btn"
+                        data-widget-grip="holdings" aria-label="保有明細を掴む／離す（Space）"
+                        title="Space で掴み、矢印キーで移動、Enter で確定、Esc で取消"
+                        x-on:click="toggleGrab('holdings', $event)"
+                        x-bind:aria-pressed="isGrabbed('holdings') ? 'true' : 'false'">⋮⋮</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="保有明細を上へ移動"
+                        x-on:click="moveUp('holdings')">↑</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="保有明細を下へ移動"
+                        x-on:click="moveDown('holdings')">↓</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="保有明細の表示を切り替える"
+                        data-widget-visible
+                        x-on:click="toggleVisible('holdings', $event)"
+                        x-bind:aria-pressed="!isHidden('holdings') ? 'true' : 'false'">表示</button>
+            </div>
+        </div>
         <div class="widget-card__body"
              hx-get="/fragments/dashboard/holdings"
              hx-trigger="load"
@@ -43,9 +98,33 @@
     </section>
 
     <section class="widget-card dashboard-widget dashboard-widget--indices"
-             id="widget-indices" aria-labelledby="widget-indices-title"
-             style="min-height: var(--widget-indices-height);">
-        <h2 class="widget-card__title" id="widget-indices-title">主要指数</h2>
+             id="widget-indices" data-widget-id="indices" aria-labelledby="widget-indices-title"
+             style="min-height: var(--widget-indices-height);"
+             x-bind:hidden="isHidden('indices')"
+             x-bind:data-widget-grabbed="isGrabbed('indices') ? 'true' : null"
+             x-bind:data-widget-hidden="isHidden('indices') ? 'true' : null"
+             x-on:keydown="onKeydown('indices', $event)">
+        <div class="widget-card__head">
+            <h2 class="widget-card__title" id="widget-indices-title">主要指数</h2>
+            <div class="widget-controls" role="group" aria-label="主要指数の表示と並び操作">
+                <button type="button" class="widget-reorder-btn"
+                        data-widget-grip="indices" aria-label="主要指数を掴む／離す（Space）"
+                        title="Space で掴み、矢印キーで移動、Enter で確定、Esc で取消"
+                        x-on:click="toggleGrab('indices', $event)"
+                        x-bind:aria-pressed="isGrabbed('indices') ? 'true' : 'false'">⋮⋮</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="主要指数を上へ移動"
+                        x-on:click="moveUp('indices')">↑</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="主要指数を下へ移動"
+                        x-on:click="moveDown('indices')">↓</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="主要指数の表示を切り替える"
+                        data-widget-visible
+                        x-on:click="toggleVisible('indices', $event)"
+                        x-bind:aria-pressed="!isHidden('indices') ? 'true' : 'false'">表示</button>
+            </div>
+        </div>
         <div class="widget-card__body"
              hx-get="/fragments/dashboard/indices"
              hx-trigger="load"
@@ -60,9 +139,33 @@
     </section>
 
     <section class="widget-card dashboard-widget dashboard-widget--news"
-             id="widget-news" aria-labelledby="widget-news-title"
-             style="min-height: var(--widget-news-height);">
-        <h2 class="widget-card__title" id="widget-news-title">最新ニュース</h2>
+             id="widget-news" data-widget-id="news" aria-labelledby="widget-news-title"
+             style="min-height: var(--widget-news-height);"
+             x-bind:hidden="isHidden('news')"
+             x-bind:data-widget-grabbed="isGrabbed('news') ? 'true' : null"
+             x-bind:data-widget-hidden="isHidden('news') ? 'true' : null"
+             x-on:keydown="onKeydown('news', $event)">
+        <div class="widget-card__head">
+            <h2 class="widget-card__title" id="widget-news-title">最新ニュース</h2>
+            <div class="widget-controls" role="group" aria-label="最新ニュースの表示と並び操作">
+                <button type="button" class="widget-reorder-btn"
+                        data-widget-grip="news" aria-label="最新ニュースを掴む／離す（Space）"
+                        title="Space で掴み、矢印キーで移動、Enter で確定、Esc で取消"
+                        x-on:click="toggleGrab('news', $event)"
+                        x-bind:aria-pressed="isGrabbed('news') ? 'true' : 'false'">⋮⋮</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="最新ニュースを上へ移動"
+                        x-on:click="moveUp('news')">↑</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="最新ニュースを下へ移動"
+                        x-on:click="moveDown('news')">↓</button>
+                <button type="button" class="widget-reorder-btn"
+                        aria-label="最新ニュースの表示を切り替える"
+                        data-widget-visible
+                        x-on:click="toggleVisible('news', $event)"
+                        x-bind:aria-pressed="!isHidden('news') ? 'true' : 'false'">表示</button>
+            </div>
+        </div>
         <div class="widget-card__body"
              hx-get="/fragments/dashboard/news"
              hx-trigger="load"
@@ -75,6 +178,35 @@
             <div class="skeleton skeleton--row" aria-hidden="true"></div>
         </div>
     </section>
+
+    {# 5番目の要素: データ取得トリガ。実ボタンはヘッダに残し（TOTAL_WIDGETS=4 を維持）、#}
+    {# グリッドには並び／表示操作用の proxy を置く。DOM 再挿入は行わない。#}
+    <div class="widget-trigger-proxy"
+         id="widget-trigger" data-widget-id="trigger"
+         x-bind:hidden="isHidden('trigger')"
+         x-bind:data-widget-hidden="isHidden('trigger') ? 'true' : null"
+         x-on:keydown="onKeydown('trigger', $event)">
+        <span class="widget-trigger-proxy__label">データ取得</span>
+        <div class="widget-controls" role="group" aria-label="データ取得の表示と並び操作">
+            <button type="button" class="widget-reorder-btn"
+                    data-widget-grip="trigger" aria-label="データ取得を掴む／離す（Space）"
+                    title="Space で掴み、矢印キーで移動、Enter で確定、Esc で取消"
+                    x-on:click="toggleGrab('trigger', $event)"
+                    x-bind:aria-pressed="isGrabbed('trigger') ? 'true' : 'false'">⋮⋮</button>
+            <button type="button" class="widget-reorder-btn"
+                    aria-label="データ取得を上へ移動"
+                    x-on:click="moveUp('trigger')">↑</button>
+            <button type="button" class="widget-reorder-btn"
+                    aria-label="データ取得を下へ移動"
+                    x-on:click="moveDown('trigger')">↓</button>
+            <button type="button" class="widget-reorder-btn"
+                    aria-label="データ取得の表示を切り替える"
+                        data-widget-visible
+                    x-on:click="toggleVisible('trigger', $event)"
+                    x-bind:aria-pressed="!isHidden('trigger') ? 'true' : 'false'">表示</button>
+        </div>
+        <p class="widget-trigger-proxy__note">取得ボタンは画面上部のヘッダにあります。</p>
+    </div>
 
 </div>
 {% endblock %}

@@ -95,3 +95,18 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-manual-trigger.md`
   summary: `refreshWidgets()` の完了で `settled` が増加するだけで再描画時に `aria-busy` が再設定されない
   evidence: 初期4 widget の解除契約は維持。複数回の同期に伴う再 busy 表示は未対応。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-widget-customization.md`
+  summary: htmx フラグメント差し替えと実 DOM 移動が同時に走った場合のノード割り当ては未検証
+  evidence: `dashboard.js` の `applyDomOrder()` は `[data-widget-container]` 配下の `[data-widget-id]` ノードを `appendChild()` で並べ替える（CSS order 不使用）。Node プローブは静的 DOM スタブで `hx-get` 属性とフォーカス維持を検証済みだが、`htmx:afterSwap` が widget 本体を差し替える瞬間に `applyDomOrder()` が走ると、古いノード参照を掴む可能性がある。実ブラウザ／jsdom での swap 競合シナリオの再現テストは未導入。
+
+## Story 1.6 (追加)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-widget-customization.md`
+  summary: htmx のフラグメント swap と実 DOM 移動の同時発生シナリオが未検証
+  evidence: Node プローブは静的スタブで `hx-get` 属性とノード同一性のみを検証。`htmx:afterSwap` が widget 本体を差し替える瞬間のノード解決は実ブラウザ／jsdom で要検証。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-widget-customization.md`
+  summary: 360px 実寸レイアウトと prefers-reduced-motion の実適用確認が自動化されていない
+  evidence: CSS は存在するがcomputed style の自動化テストは未導入。Story 1.4/1.5 と同じく実ブラウザ手動確認に委ねる。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-widget-customization.md`
+  summary: 他画面ヘッダの trigger 非表示が full page reload を跨いでいない場合の即時反映は未検証
+  evidence: `alpine:init` で `readEnvelope()` を読むため新規ページ遷移では復元されるが、SPA ルーティングは v1 外のため50x 画面内遷移は対象外。

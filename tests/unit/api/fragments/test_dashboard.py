@@ -416,10 +416,10 @@ def test_job_routes_require_jwt(client, method, url):
 
 
 def test_browser_bootstrap_polls_and_stops_on_terminal():
-    """app.js が 30秒ポーリング・停止・フォーカス復元を配線している."""
+    """dashboard.js が 30秒ポーリング・停止・フォーカス復元を配線している (AD-11)."""
     from pathlib import Path
 
-    js = (Path(__file__).resolve().parents[4] / "app/static/js/app.js").read_text()
+    js = (Path(__file__).resolve().parents[4] / "app/static/js/dashboard.js").read_text()
     assert "every 30s" in js
     assert "/fragments/dashboard/job-status?state=running" in js
     assert "TERMINAL_STATES" in js

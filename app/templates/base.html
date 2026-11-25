@@ -35,7 +35,9 @@
                 <span class="header-meta">{% if freshness.has_data %}{{ freshness.time }}{% if freshness.failed %} 最終成功{% else %} 現在{% endif %}{% endif %}</span>
                 {# Story 1.5: 手動トリガとクライアント側ジョブ状態のマウント点。#}
                 {# 初期状態は「未開始」。サーバ側ジョブ永続化は行わない。#}
-                <div class="job-status" data-job-status>
+                {# Story 1.6: データ取得 widget を非表示にしたらヘッダのトリガも隠す。 #}
+                <div class="job-status" data-job-status
+                     x-bind:hidden="!$store.dashboardWidgets.visible('trigger')">
                     {% include "partials/dashboard/job_status.html" with context %}
                 </div>
                 <span class="job-indicator hx-indicator" id="job-indicator" aria-hidden="true">取得中…</span>
@@ -46,7 +48,8 @@
         </div>
     </div>
 
-    {# 読み込み順: htmx → Alpine → app.js（画面ローカル JS のブートストラップ）。 #}
+    {# 読み込み順: htmx → Alpine → app.js（共通）→ dashboard.js（画面別）。 #}
+    {# Alpine は defer のため、dashboard.js は alpine:init で component を登録する。 #}
     <script src="https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js"
             integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
             crossorigin="anonymous"></script>
@@ -54,5 +57,6 @@
             integrity="sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI"
             crossorigin="anonymous" defer></script>
     <script src="/static/js/app.js"></script>
+    <script src="/static/js/dashboard.js"></script>
 </body>
 </html>

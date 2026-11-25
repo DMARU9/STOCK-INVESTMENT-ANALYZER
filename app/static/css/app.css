@@ -73,6 +73,11 @@ html, body {
     padding: 0;
 }
 
+/* [hidden] は UA スタイルの display:none が .widget-card 等に負けるため明示する。 */
+[hidden] {
+    display: none !important;
+}
+
 body {
     background: var(--surface-base);
     color: var(--ink-primary);
@@ -367,6 +372,92 @@ a.btn-primary:focus-visible {
     font-weight: 600;
 }
 
+/* Story 1.6: ウィジェット見出し行と並び／表示操作。 */
+.widget-card__head {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    min-width: 0;
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.widget-card__head .widget-card__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-bottom: 0;
+}
+
+.widget-controls {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: var(--space-1);
+    padding-right: var(--space-2);
+}
+
+.widget-reorder-btn {
+    min-width: 32px;
+    min-height: 32px;
+    padding: var(--space-1);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-sm);
+    background: var(--surface-raised);
+    color: var(--ink-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--font-body-size);
+    line-height: 1;
+    cursor: pointer;
+    transition: none; /* 移動は即時反映。prefers-reduced-motion を尊重する。 */
+}
+
+.widget-reorder-btn:hover,
+.widget-reorder-btn[aria-pressed="true"] {
+    background: var(--surface-hover);
+    color: var(--ink-primary);
+}
+
+/* 掴んでいる間だけ視覚的に示す（色だけに依存しない）。 */
+[data-widget-grabbed="true"] {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+[data-widget-grabbed="true"] .widget-card__title::after {
+    content: " （移動中）";
+    font-size: var(--font-label-size);
+    font-weight: 400;
+    color: var(--ink-secondary);
+}
+
+/* 非表示 widget は DOM／Tab 順序から除外（[hidden] の display:none も効く）。 */
+[data-widget-hidden="true"] {
+    visibility: hidden;
+}
+
+.widget-trigger-proxy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-md);
+    background: var(--surface-raised);
+}
+
+.widget-trigger-proxy__label {
+    font-size: var(--font-section-size);
+    font-weight: 600;
+}
+
+.widget-trigger-proxy__note {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--font-label-size);
+}
+
 .widget-card__body {
     flex: 1 1 auto;
     min-height: 0;
@@ -550,9 +641,32 @@ a.btn-primary:focus-visible {
     font-weight: 600;
 }
 
+/* 360px: 各ウィジェットの操作ボタンは折り返して画面内に残す。 */
+@media (max-width: 767px) {
+    .widget-card__head,
+    .widget-trigger-proxy {
+        flex-wrap: wrap;
+    }
+
+    .widget-controls {
+        flex-wrap: wrap;
+        padding: var(--space-1) var(--space-2);
+    }
+}
+
 @media (max-width: 359px) {
     .screen-header {
         gap: var(--space-2);
         padding: 0 var(--space-2);
+    }
+}
+
+/* 移動は即時反映。アニメーションを必須にしない。 */
+@media (prefers-reduced-motion: reduce) {
+    .widget-card,
+    .widget-trigger-proxy,
+    .widget-reorder-btn {
+        transition: none !important;
+        animation: none !important;
     }
 }

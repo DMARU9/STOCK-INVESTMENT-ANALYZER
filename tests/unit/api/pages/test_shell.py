@@ -188,10 +188,11 @@ def test_dashboard_initial_html_has_no_shift_skeleton(client: TestClient):
         section = doc.xpath(f"//*[@id='{widget_id}']")
         assert len(section) == 1
         assert section[0].get("style")  # 固定高さがインラインで指定される
-        title = section[0].xpath("./*[contains(@class,'widget-card__title')]")[0]
+        # Story 1.6: 見出しは操作ボタンと同じ head 行に置く。
+        title = section[0].xpath(".//*[contains(@class,'widget-card__title')]")[0]
         assert title.text_content().strip() == label
 
-        target = section[0].xpath("./*[contains(@class,'widget-card__body')]")[0]
+        target = section[0].xpath(".//*[contains(@class,'widget-card__body')]")[0]
         assert target.get("hx-get") == f"/fragments/dashboard/{part}"
         assert target.get("hx-trigger") == "load"
         assert target.get("hx-target") == "this"
@@ -239,3 +240,93 @@ def test_trigger_does_not_change_widget_count(client: TestClient):
     doc = html.fromstring(client.get("/").text)
     cards = doc.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' widget-card ')]")
     assert len(cards) == 4
+
+
+# --- Story 1.6: ウィジェット表示・並びのカスタマイズ -------------------------
+
+WIDGET_IDS = ["valuation", "holdings", "indices", "news", "trigger"]
+WIDGET_LABELS = {
+    "valuation": "評価額",
+    "holdings": "保有明細",
+    "indices": "主要指数",
+    "news": "最新ニュース",
+    "trigger": "データ取得",
+}
+
+
+def test_dashboard_initial_html_wires_alpine_widget_customization(client: TestClient):
+    """5要素すべてに x-data/表示・並びバインドとマウス代替操作がある."""
+    res = client.get("/")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+
+    root = doc.xpath("//*[@data-dashboard]")[0]
+    assert root.get("x-data") == "dashboardWidgets()"
+
+    # 並び替え完了の polite 告知領域は1つだけ（htmx の既存 polite と競合しない）。
+    announcements = doc.xpath("//*[@data-widget-announcement][@aria-live='polite']")
+    assert len(announcements) == 1
+
+    # 実 DOM 移動のアンカーがある（CSS order は使わない）。
+    assert len(doc.xpath("//*[@data-widget-container][@data-dashboard]")) == 1
+
+    # 5要素すべてに id / visible / キー操作バインドがある。
+    for widget_id in WIDGET_IDS:
+        node = doc.xpath(f"//*[@data-widget-id='{widget_id}']")
+        assert len(node) == 1, widget_id
+        el = node[0]
+        assert "order:" not in (el.get("x-bind:style") or ""), widget_id
+        assert "isHidden('%s')" % widget_id in (el.get("x-bind:hidden") or ""), widget_id
+        assert "onKeydown('%s', $event)" % widget_id in (el.get("x-on:keydown") or ""), widget_id
+        controls = el.xpath(".//button[@data-widget-grip]")
+        assert len(controls) == 1, widget_id
+        assert "toggleGrab('%s'" % widget_id in controls[0].get("x-on:click"), widget_id
+        # マウス代替ボタンは widget ごとの正しいメソッドへバインドされる。
+        bindings = {
+            (b.get("aria-label") or ""): (b.get("x-on:click") or "") for b in el.xpath(".//button")
+        }
+        label = WIDGET_LABELS[widget_id]
+        assert "moveUp('%s')" % widget_id in bindings["%sを上へ移動" % label], widget_id
+        assert "moveDown('%s')" % widget_id in bindings["%sを下へ移動" % label], widget_id
+        assert (
+            "toggleVisible('%s'" % widget_id in bindings["%sの表示を切り替える" % label]
+        ), widget_id
+        labels = " ".join(bindings)
+        assert "を上へ移動" in labels and "を下へ移動" in labels and "表示を切り替える" in labels
+
+
+def test_dashboard_html_loads_screen_js_and_stores_no_server_settings(client: TestClient):
+    """dashboard.js が app.js の後に読み込まれ、新規エンドポイントが無い."""
+    res = client.get("/")
+    doc = html.fromstring(res.text)
+    scripts = [s.get("src") for s in doc.xpath("//script[@src]")]
+    assert "/static/js/app.js" in scripts
+    assert "/static/js/dashboard.js" in scripts
+    assert scripts.index("/static/js/app.js") < scripts.index("/static/js/dashboard.js")
+
+    assert "aria-busy" in res.text
+
+    # キー / envelope version は JS 側にのみ存在する（サーバ設定 API を作らない）。
+    js = (Path(__file__).resolve().parents[4] / "app/static/js/dashboard.js").read_text()
+    assert '"sia:v1:dashboard:widgets"' in js
+    assert "SCHEMA_VERSION = 1" in js
+    # Alpine 登録（defer 読み込み）とヘッダの store 参照が配線されている。
+    assert "alpine:init" in js
+    assert 'Alpine.data("dashboardWidgets"' in js
+    header = doc.xpath("//*[@data-job-status]")[0]
+    assert "$store.dashboardWidgets.visible('trigger')" in (header.get("x-bind:hidden") or "")
+
+
+def test_app_js_keeps_common_bootstrap_only():
+    """AD-11: app.js にウィジェット／job 状態機械が残っていないことを検証する。"""
+    root = Path(__file__).resolve().parents[4]
+    js = (root / "app/static/js/app.js").read_text()
+    for forbidden in [
+        "POLL_INTERVAL",
+        "TERMINAL_STATES",
+        "refreshWidgets",
+        "toggleGrab",
+        "toggleVisible",
+        "sia:v1:dashboard:widgets",
+    ]:
+        assert forbidden not in js, forbidden
