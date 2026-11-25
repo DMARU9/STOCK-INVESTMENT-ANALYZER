@@ -41,3 +41,21 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-2-fragment-json-error-contract.md`
   summary: request_id の共有が real Request 経由で未検証
   evidence: live probe で 401 に id を確認済み。handler 直接テストで helper を検証しており、追加の real-request テストの価値は低い。
+
+## Story 1.3
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
+  summary: N+1 価格参照（銘柄ごとに 1 SELECT）が 3 秒目標に対して未計測
+  evidence: `PortfolioRepository.list_by_account()` が行ごとに `get_latest_stock_by_symbol()` を呼ぶ。バッチ `WHERE symbol IN (...)` は新しい Repository 契約とベンチマークが必要で、Story 1.4 の描画計測後に判断する。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
+  summary: `(account_id, symbol)` 重複行の除外シンボル／警告 affected に同じ銘柄が複数回入り得る
+  evidence: spec Implementation Notes は重複行の合算を明記するが、警告リストの重複排除ルールは未定義。v1 の集計ルールを変えるため次ストーリーで契约化する。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
+  summary: `computed_at` に注入可能なクロックがなく、JSON とフラグメントが同一時刻を共有する保証が無い
+  evidence: Service は `datetime.now(timezone.utc)` を直接使用。Story 1.4 でフラグメントが `valuation` を共有する際の contractual な時刻扱いを決める。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
+  summary: 不正な価格文字列が `Decimal(str(...))` で失敗し、部分データが 500 になり得る
+  evidence: `stocks_1d.close` は `nullable=False` の Numeric で、現在の ingestion 経路では不正文字列は入らない。データ整合性境界のルールは spec 外。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
+  summary: クリーン環境で spec 記載の検証コマンドが `SettingsValidationError` になる
+  evidence: `tests/conftest.py` が `app.main` を import する時点で env が必要。`AGENTS.md` と過去 Story と同様にテスト実行時に env を与える運用で統一し、Story 固有の fixture は追加しない。

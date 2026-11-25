@@ -15,6 +15,10 @@ from typing import Any, cast
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.api.dependencies.repositories import (
+    get_latest_stocks_repository,
+    get_portfolio_repository,
+)
 from app.repositories.latest_stocks_repository import LatestStocksRepository
 from app.repositories.market_data.edinet import (
     EdinetDividendMetricsRepository,
@@ -96,6 +100,7 @@ from app.services.data_synchronization.market_data.stock_price import (
 from app.services.data_synchronization.views.latest_stocks.refresh import LatestStocksRefreshService
 from app.services.data_synchronization.views.latest_stocks.service import LatestStocksService
 from app.services.market_data.nikkei225 import Nikkei225ComponentsService
+from app.services.portfolio import PortfolioValuationService
 from app.utils.database import get_db, get_engine
 
 # Alias for profit-and-loss file manager (kept for backward compatibility)
@@ -251,20 +256,6 @@ def get_latest_stocks_refresh_service() -> LatestStocksRefreshService:
     バッチ管理を廃止したため、`BatchExecutionService` への依存を取り除きます。
     """
     return LatestStocksRefreshService()
-
-
-def get_latest_stocks_repository(
-    db: AsyncSession = Depends(get_db),
-) -> LatestStocksRepository:
-    """LatestStocksRepository を提供する依存性プロバイダ.
-
-    Args:
-        db (AsyncSession): 非同期DBセッション
-
-    Returns:
-        LatestStocksRepository: latest_stocks_1dビューへのアクセスリポジトリ
-    """
-    return LatestStocksRepository(session=db)
 
 
 def get_latest_stocks_service(
@@ -659,3 +650,17 @@ def get_nikkei225_service(
         validator=Nikkei225Validator(),
         saver=Nikkei225Saver(session=db),
     )
+
+
+def get_portfolio_valuation_service(
+    portfolio_repo=Depends(get_portfolio_repository),
+) -> PortfolioValuationService:
+    """PortfolioValuationService をリクエストスコープで提供する.
+
+    Args:
+        portfolio_repo: 保有ポートフォリオRepository（価格解決も担当）
+
+    Returns:
+        PortfolioValuationService: 評価額算出サービスのインスタンス
+    """
+    return PortfolioValuationService(portfolio_repo=portfolio_repo)

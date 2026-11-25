@@ -70,7 +70,7 @@ class LatestStocksRepository(BaseRepository):
             "open": Decimal(str(row.open)),
             "high": Decimal(str(row.high)),
             "low": Decimal(str(row.low)),
-            "close": Decimal(str(row.close)),
+            "close": (Decimal(str(row.close)) if row.close is not None else None),
             "adj_close": (Decimal(str(row.adj_close)) if row.adj_close is not None else None),
             "volume": int(row.volume),
         }

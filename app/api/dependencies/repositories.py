@@ -11,8 +11,24 @@ from typing import Any
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.account import PortfolioRepository
 from app.repositories.core.base import BaseRepository
+from app.repositories.latest_stocks_repository import LatestStocksRepository
 from app.utils.database import get_db
+
+
+def get_latest_stocks_repository(
+    db: AsyncSession = Depends(get_db),
+) -> LatestStocksRepository:
+    """LatestStocksRepository を提供する依存性プロバイダ.
+
+    Args:
+        db: 非同期DBセッション（`get_db` の依存キャッシュで共有）
+
+    Returns:
+        LatestStocksRepository: latest_stocks_1dビューへのアクセスリポジトリ
+    """
+    return LatestStocksRepository(session=db)
 
 
 def get_base_repository(
@@ -113,10 +129,25 @@ def get_sector_33_master_repository(
 #     return MasterRepository(model=StockMaster, session=db)
 
 
+def get_portfolio_repository(
+    db: AsyncSession = Depends(get_db),
+    latest_repo: LatestStocksRepository = Depends(get_latest_stocks_repository),
+) -> PortfolioRepository:
+    """PortfolioRepository を提供する依存性プロバイダ.
+
+    Args:
+        db: 非同期DBセッション（`get_db` の依存キャッシュで共有）
+        latest_repo: 価格解決用の最新株価Repository（同じリクエストで共有）
+
+    Returns:
+        PortfolioRepository: アカウント保有ポートフォリオRepository
+    """
+    return PortfolioRepository(session=db, latest_stocks_repo=latest_repo)
+
+
 # 将来的に追加されるRepositoryプロバイダのプレースホルダ:
 # - get_fundamental_repository: ファンダメンタルデータRepository
 # - get_user_repository: ユーザー管理Repository
-# - get_portfolio_repository: ポートフォリオRepository
 # - get_indices_repository: 市場インデックスRepository
 # - get_screening_repository: スクリーニングRepository
 # - get_backtest_repository: バックテストRepository
