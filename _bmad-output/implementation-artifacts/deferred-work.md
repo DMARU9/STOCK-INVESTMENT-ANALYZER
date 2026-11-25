@@ -59,3 +59,24 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-portfolio-backend.md`
   summary: クリーン環境で spec 記載の検証コマンドが `SettingsValidationError` になる
   evidence: `tests/conftest.py` が `app.main` を import する時点で env が必要。`AGENTS.md` と過去 Story と同様にテスト実行時に env を与える運用で統一し、Story 固有の fixture は追加しない。
+
+## Story 1.4
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: 指数／ニュースの常時失敗がヘッダ鮮度の成功的信号を汚染する
+  evidence: 決定 A で未接続ウィジェットは毎回 `mark_failure()` を呼ぶため、成功した評価額・保有があるのに「最終成功」と表示され得る。実データ接続時にウィジェット単位の成否を分ける必要がある。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: 鮮度ストアがプロセス全局で、アカウント間・ワーカー間で状態が混在する
+  evidence: `_dashboard_freshness` は process singleton。真の「最後の成功時刻」は永続データ源が必要だが、spec は新規 DB／データ源を禁止している。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: ヘッダ時刻が UTC のままタイムゾーン表記なしで「現在」と表示される
+  evidence: `computed_at` と `freshness` は UTC、valuation は「UTC」と明示するがヘッダはローカル表記。全体のタイムゾーン契約判断が必要。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: network error（status 0）時に共有エラーフラグメントへ差し替わらず骨格が残る
+  evidence: `hx-on::before-swap` は `xhr.status >= 400` のみ。htmx `responseError` の扱いは Story 1.2 の全画面共通エラー契約に属する。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: 評価額／保有 Service の例外時に `mark_failure()` されず鮮度が更新されない
+  evidence: フラグメントが共有ハンドラへ例外を投げる経路で store を更新しない。全フラグメント共通の成否ラッパーが必要。
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-dashboard-rendering.md`
+  summary: skip-to-content リンクと共通数値フォーマッタが未実装
+  evidence: Story 1.1 の deferred-work に記録済み。Story 1.4 のintent外のため委ねる。

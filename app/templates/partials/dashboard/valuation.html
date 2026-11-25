@@ -1,0 +1,20 @@
+{# 評価額フラグメント: PortfolioValuation の4フィールドと warning をそのまま描画する。#}
+<div class="valuation-fragment" data-computed-at="{{ valuation.computed_at.isoformat() }}">
+    {% if empty %}
+        <p class="empty-state">銘柄を追加するとここに評価額が表示されます。</p>
+    {% else %}
+        <span class="metric num" aria-label="評価額 {{ valuation.total_valuation }}円">
+            {{ "{:,}".format(valuation.total_valuation) }}<span class="unit">円</span>
+        </span>
+        <p class="valuation-fragment__time">算出時刻: {{ valuation.computed_at.strftime("%H:%M") }} UTC</p>
+    {% endif %}
+
+    {% if warning %}
+        <p class="warning-note" role="status">
+            <span class="warning-note__message">{{ warning.message }}</span>
+            {% for symbol in warning.affected %}
+                <span class="warning-note__symbol">{{ symbol }}</span>
+            {% endfor %}
+        </p>
+    {% endif %}
+</div>

@@ -10,7 +10,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
-from app.repositories.account.portfolio_repository import PortfolioRepository
+from app.repositories.account.portfolio_repository import (
+    PortfolioPosition,
+    PortfolioRepository,
+)
 from app.schemas.portfolio import PortfolioValuation, ValuationWarning
 
 _PRICE_UNAVAILABLE_CODE = "PRICE_UNAVAILABLE"
@@ -33,6 +36,17 @@ class PortfolioValuationService:
         """
         self.portfolio_repo = portfolio_repo
         self.last_warning: ValuationWarning | None = None
+
+    async def list_positions(self, account_id: int) -> list[PortfolioPosition]:
+        """保有明細を Repository 経由で読み取る（再計算しない）.
+
+        Args:
+            account_id: アカウント ID
+
+        Returns:
+            list[PortfolioPosition]: 銘柄コード・数量・価格の DTO 一覧
+        """
+        return await self.portfolio_repo.list_by_account(account_id)
 
     async def calculate(self, account_id: int) -> PortfolioValuation:
         """評価額を計算して AD-10 の 4 フィールドスキーマで返す.

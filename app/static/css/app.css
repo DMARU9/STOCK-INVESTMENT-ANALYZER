@@ -323,3 +323,151 @@ a.btn-primary:focus-visible {
     color: var(--ink-muted);
     font-size: var(--font-body-size);
 }
+
+/* ------------------------------------------------------------
+    ダッシュボード: ウィジェット・スケルトン
+    高さ固定でフラグメント差し替え前後のレイアウトシフトを防ぐ。
+    ------------------------------------------------------------ */
+:root {
+    --widget-valuation-height: 180px;
+    --widget-holdings-height: 260px;
+    --widget-indices-height: 180px;
+    --widget-news-height: 180px;
+}
+
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+}
+
+@media (max-width: 767px) {
+    .dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.widget-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-md);
+    background: var(--surface-raised);
+}
+
+.widget-card__title {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-hairline);
+    font-size: var(--font-section-size);
+    font-weight: 600;
+}
+
+.widget-card__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: var(--space-4);
+    overflow: auto;
+}
+
+/* 点滅・アニメーションなし（prefers-reduced-motion に依存しない） */
+.skeleton {
+    border-radius: var(--rounded-sm);
+    background: var(--surface-sunken);
+    animation: none;
+    transition: none;
+}
+
+.skeleton--metric {
+    width: 60%;
+    height: 32px;
+    margin-bottom: var(--space-3);
+}
+
+.skeleton--line {
+    width: 80%;
+    height: 14px;
+    margin-bottom: var(--space-2);
+}
+
+.skeleton--row {
+    width: 100%;
+    height: var(--row-height);
+    margin-bottom: var(--space-1);
+}
+
+.empty-state {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--font-body-size);
+}
+
+.valuation-fragment .metric {
+    display: block;
+}
+
+.valuation-fragment .unit {
+    margin-left: var(--space-1);
+    font-size: var(--font-body-size);
+    font-weight: 400;
+}
+
+.valuation-fragment__time {
+    margin: var(--space-2) 0 0;
+    color: var(--ink-secondary);
+    font-size: var(--font-label-size);
+}
+
+.warning-note {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--warning);
+    border-radius: var(--rounded-sm);
+    background: var(--warning-surface);
+    color: var(--warning);
+    font-size: var(--font-label-size);
+}
+
+.warning-note__symbol {
+    margin-left: var(--space-2);
+    font-family: var(--font-mono);
+}
+
+.holdings-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--font-body-size);
+}
+
+.holdings-table th,
+.holdings-table td {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.holdings-table thead th {
+    color: var(--ink-secondary);
+    font-size: var(--font-label-size);
+    font-weight: 600;
+}
+
+.holdings-table tbody th {
+    text-align: left;
+    font-weight: 400;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}

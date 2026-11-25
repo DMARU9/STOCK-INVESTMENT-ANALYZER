@@ -32,7 +32,7 @@
             <header class="screen-header">
                 <h1>{{ self.title() }}</h1>
                 <span class="header-spacer"></span>
-                <span class="header-meta">{{ freshness or '00:00' }} 現在</span>
+                <span class="header-meta">{% if freshness.has_data %}{{ freshness.time }}{% if freshness.failed %} 最終成功{% else %} 現在{% endif %}{% endif %}</span>
             </header>
             <main class="screen-content">
                 {% block content %}{% endblock %}

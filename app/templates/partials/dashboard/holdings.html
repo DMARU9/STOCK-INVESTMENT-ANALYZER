@@ -1,0 +1,30 @@
+{# 保有明細フラグメント: Service が返す DTO のみを描画し、価格未取得は em dash で示す。#}
+<div class="holdings-fragment">
+    {% if positions %}
+        <table class="holdings-table data-table">
+            <caption class="visually-hidden">保有銘柄と数量・価格</caption>
+            <thead>
+                <tr>
+                    <th scope="col">銘柄</th>
+                    <th scope="col">数量</th>
+                    <th scope="col">価格</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for position in positions %}
+                    <tr>
+                        <th scope="row">{{ position.symbol }}</th>
+                        <td class="num">{{ position.quantity }}</td>
+                        {% if position.price is none %}
+                            <td class="num" data-missing="true">—</td>
+                        {% else %}
+                            <td class="num">{{ "{:,.2f}".format(position.price) }}</td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="empty-state">保有は0件です。</p>
+    {% endif %}
+</div>

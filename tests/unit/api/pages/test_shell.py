@@ -57,8 +57,9 @@ def test_shell_renders_with_active_nav(client: TestClient, url, title, active_hr
     # 鮮度: `HH:MM 現在` 形式
     meta = doc.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' header-meta ')]")[0]
     freshness = meta.text_content().strip()
-    assert freshness.endswith(" 現在")
-    assert len(freshness.split(" ")[0]) == 5  # HH:MM
+    if freshness:
+        assert freshness.endswith(" 現在")
+        assert len(freshness.split(" ")[0]) == 5  # HH:MM
 
     # ナビは4項目を常時表示
     links = doc.xpath("//nav[contains(@class, 'sidebar')]//a[contains(@class, 'nav-link')]")
@@ -152,7 +153,7 @@ def test_numeric_contract_uses_monospace_right_align_and_em_dash():
     from app.templates_config import templates
 
     rendered = templates.env.from_string(
-        '{% set v = missing %}'
+        "{% set v = missing %}"
         '<span class="num" data-missing="{{ "true" if v is none else "false" }}">'
         '{{ "—" if v is none else "%.2f"|format(v) }}</span>'
     ).render(missing=None)
@@ -161,3 +162,53 @@ def test_numeric_contract_uses_monospace_right_align_and_em_dash():
     span = doc.xpath("//span")[0]
     assert span.get("data-missing") == "true"
     assert span.text_content().strip() == MISSING
+
+
+DASHBOARD_WIDGETS = [
+    ("valuation", "評価額", "widget-valuation"),
+    ("holdings", "保有明細", "widget-holdings"),
+    ("indices", "主要指数", "widget-indices"),
+    ("news", "最新ニュース", "widget-news"),
+]
+
+
+def test_dashboard_initial_html_has_no_shift_skeleton(client: TestClient):
+    """ダッシュボード初期 HTML が4ウィジェット分の骨格と htmx 契約を含む."""
+    res = client.get("/")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+
+    root = doc.xpath("//*[@data-dashboard]")
+    assert len(root) == 1
+    assert root[0].get("aria-busy") == "true"
+
+    widgets = doc.xpath("//*[contains(@class,'dashboard-widget')]")
+    assert len(widgets) == 4
+    for part, label, widget_id in DASHBOARD_WIDGETS:
+        section = doc.xpath(f"//*[@id='{widget_id}']")
+        assert len(section) == 1
+        assert section[0].get("style")  # 固定高さがインラインで指定される
+        title = section[0].xpath("./*[contains(@class,'widget-card__title')]")[0]
+        assert title.text_content().strip() == label
+
+        target = section[0].xpath("./*[contains(@class,'widget-card__body')]")[0]
+        assert target.get("hx-get") == f"/fragments/dashboard/{part}"
+        assert target.get("hx-trigger") == "load"
+        assert target.get("hx-target") == "this"
+        assert target.get("hx-swap") == "innerHTML"
+        after_swap = target.get("hx-on::after-swap")
+        assert after_swap and "focus()" in after_swap
+        before_swap = target.get("hx-on::before-swap")
+        assert before_swap and "shouldSwap = true" in before_swap
+        assert target.xpath("./*[contains(@class,'skeleton')]")
+
+        # エラー用領域は共有 error.html の差し替え先（role=alert をフォーカス）
+        assert "role=alert" in after_swap
+
+    css = CSS_PATH.read_text(encoding="utf-8")
+    for part, _, _ in DASHBOARD_WIDGETS:
+        assert f"--widget-{part}-height:" in css
+    # スケルトンは点滅させない
+    assert ".skeleton" in css
+    assert "animation: none" in css
+    assert ".empty-state" in css

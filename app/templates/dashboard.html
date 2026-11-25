@@ -3,6 +3,78 @@
 {% block title %}ダッシュボード{% endblock %}
 
 {% block content %}
-{# スケルトンのみ。データウィジェットは後続 Story で実装する。 #}
-<section class="screen-placeholder" aria-label="ダッシュボード"></section>
+{# サーバ描画のノーシフト骨格。差し替え前後で高さを変えない。#}
+<div class="dashboard-grid" aria-busy="true" data-dashboard>
+
+    <section class="widget-card dashboard-widget dashboard-widget--valuation"
+             id="widget-valuation" aria-labelledby="widget-valuation-title"
+             style="min-height: var(--widget-valuation-height);">
+        <h2 class="widget-card__title" id="widget-valuation-title">評価額</h2>
+        <div class="widget-card__body"
+             hx-get="/fragments/dashboard/valuation"
+             hx-trigger="load"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+             hx-on::after-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { var alert = event.target.querySelector('[role=alert]'); if (alert) alert.focus(); }">
+            <div class="skeleton skeleton--metric" aria-hidden="true"></div>
+            <div class="skeleton skeleton--line" aria-hidden="true"></div>
+            <div class="skeleton skeleton--line" aria-hidden="true"></div>
+        </div>
+    </section>
+
+    <section class="widget-card dashboard-widget dashboard-widget--holdings"
+             id="widget-holdings" aria-labelledby="widget-holdings-title"
+             style="min-height: var(--widget-holdings-height);">
+        <h2 class="widget-card__title" id="widget-holdings-title">保有明細</h2>
+        <div class="widget-card__body"
+             hx-get="/fragments/dashboard/holdings"
+             hx-trigger="load"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+             hx-on::after-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { var alert = event.target.querySelector('[role=alert]'); if (alert) alert.focus(); }">
+            <div class="skeleton skeleton--line" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+        </div>
+    </section>
+
+    <section class="widget-card dashboard-widget dashboard-widget--indices"
+             id="widget-indices" aria-labelledby="widget-indices-title"
+             style="min-height: var(--widget-indices-height);">
+        <h2 class="widget-card__title" id="widget-indices-title">主要指数</h2>
+        <div class="widget-card__body"
+             hx-get="/fragments/dashboard/indices"
+             hx-trigger="load"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+             hx-on::after-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { var alert = event.target.querySelector('[role=alert]'); if (alert) alert.focus(); }">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+        </div>
+    </section>
+
+    <section class="widget-card dashboard-widget dashboard-widget--news"
+             id="widget-news" aria-labelledby="widget-news-title"
+             style="min-height: var(--widget-news-height);">
+        <h2 class="widget-card__title" id="widget-news-title">最新ニュース</h2>
+        <div class="widget-card__body"
+             hx-get="/fragments/dashboard/news"
+             hx-trigger="load"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+             hx-on::after-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { var alert = event.target.querySelector('[role=alert]'); if (alert) alert.focus(); }">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+        </div>
+    </section>
+
+</div>
 {% endblock %}
