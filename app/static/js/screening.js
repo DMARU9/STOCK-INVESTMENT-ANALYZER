@@ -15,8 +15,10 @@
 (function (root) {
     "use strict";
 
-    // 本 Story では localStorage へ保存しない（登録キーの使用は後続 Story）。
     var SCHEMA_VERSION = 1;
+    // AD-11 登録済みキー。Story 3.3 で条件の保存にのみ使用する。
+    var STORAGE_KEY = "sia:v1:screening:conditions";
+    var SAVED_VERSION = 1;
     var FIELDS = [
         "per_min",
         "per_max",
@@ -45,14 +47,28 @@
             return null;
         }
         if (field === "period_from" || field === "period_to") {
-            return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                return null;
+            }
+            // Date.parse は 2024-02-30 を 3/1 へ繰り上げるため ISO 往復で暦-day を確認。
+            var parsed = new Date(value + "T00:00:00Z");
+            if (Number.isNaN(parsed.getTime()) ||
+                    parsed.toISOString().slice(0, 10) !== value) {
+                return null;
+            }
+            return value;
+        }
+        // サーバ DTO は Python float を使う。0x10 等 JS 固有の構文を弾き、
+        // 表示・fingerprint は Number() の正規値で統一する。
+        // 下限・上限の前後関係はサーバ DTO が検証する。
+        if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(value)) {
+            return null;
         }
         var number = Number(value);
         if (!isFinite(number)) {
             return null;
         }
-        // 下限・上限の前後関係はサーバ DTO が検証する。ここでは数値であることのみ担保する。
-        return value;
+        return String(number);
     }
 
     /** versioned envelope を検証して正規化する（不正なら既定値）。 */
@@ -261,6 +277,8 @@
         if (!element) {
             return;
         }
+        // 同一文言の再代入では AT が再告知しないため、一度空にしてから書く。
+        element.textContent = "";
         element.textContent = message;
     }
 
@@ -277,6 +295,131 @@
         if (container) {
             container.setAttribute("aria-busy", busy ? "true" : "false");
         }
+    }
+
+    /**
+     * Story 3.3: 保存条件 helper 群。
+     *
+     * - 読み出しは versioned envelope を型検証し、不正なら空配列へフォールバック。
+     * - fingerprint は条件を FIELDS 順に正規化した文字列（順序非依存）。
+     * - ラベルは条件から決定的に生成し、保存 envelope にも保持する。
+     * - 書き込み失敗（利用不可／QuotaExceeded）は例外にせず false を返す。
+     */
+    function conditionFingerprint(condition) {
+        var source = normalizeState({ version: SCHEMA_VERSION, condition: condition }).condition;
+        var pairs = [];
+        for (var i = 0; i < FIELDS.length; i += 1) {
+            if (Object.prototype.hasOwnProperty.call(source, FIELDS[i])) {
+                pairs.push(FIELDS[i] + "=" + source[FIELDS[i]]);
+            }
+        }
+        return pairs.join("&");
+    }
+
+    var FIELD_LABELS = {
+        per_min: "PER 下限",
+        per_max: "PER 上限",
+        pbr_min: "PBR 下限",
+        pbr_max: "PBR 上限",
+        roe_min: "ROE 下限",
+        period_from: "期間開始",
+        period_to: "期間終了",
+    };
+
+    function conditionLabel(condition) {
+        var source = normalizeState({ version: SCHEMA_VERSION, condition: condition }).condition;
+        var parts = [];
+        for (var i = 0; i < FIELDS.length; i += 1) {
+            if (Object.prototype.hasOwnProperty.call(source, FIELDS[i])) {
+                parts.push(FIELD_LABELS[FIELDS[i]] + " " + source[FIELDS[i]]);
+            }
+        }
+        return parts.length ? parts.join(" / ") : "条件なし";
+    }
+
+    function storageFrom(win) {
+        try {
+            return (win && win.localStorage) || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** 破壊された localStorage 値をexception にせず既定（空配列）で返す。 */
+    function readSavedConditions(win) {
+        var storage = storageFrom(win);
+        if (!storage || !storage.getItem) {
+            return [];
+        }
+        try {
+            var raw = storage.getItem(STORAGE_KEY);
+            if (!raw) {
+                return [];
+            }
+            var parsed = JSON.parse(raw);
+            if (!parsed || parsed.version !== SAVED_VERSION ||
+                    !Array.isArray(parsed.payload)) {
+                return [];
+            }
+            var items = [];
+            var seen = {};
+            for (var i = 0; i < parsed.payload.length; i += 1) {
+                var item = parsed.payload[i];
+                if (!item || typeof item !== "object" || !item.condition) {
+                    continue;
+                }
+                var normalized = normalizeState({
+                    version: SCHEMA_VERSION, condition: item.condition,
+                }).condition;
+                var fingerprint = conditionFingerprint(normalized);
+                // 不正な項目は捨て、有効な保存条件は保持する（全破棄でデータを失わない）。
+                // fingerprint 不一致／空条件／重複は不正とみなす。
+                if (!fingerprint ||
+                        (item.fingerprint !== undefined &&
+                         item.fingerprint !== fingerprint) ||
+                        seen[fingerprint]) {
+                    continue;
+                }
+                seen[fingerprint] = true;
+                // ラベルは条件から常に再生成する（改竄された名前を信じない）。
+                items.push({
+                    label: conditionLabel(normalized),
+                    condition: normalized,
+                    fingerprint: fingerprint,
+                });
+            }
+            return items;
+        } catch (e) {
+            return [];
+        }
+    }
+
+    /** 正常時 true。保存不可でも例外を投げず false を返す（last-known-good 維持）。 */
+    function writeSavedConditions(win, items) {
+        var storage = storageFrom(win);
+        if (!storage || !storage.setItem) {
+            return false;
+        }
+        try {
+            storage.setItem(STORAGE_KEY, JSON.stringify({
+                version: SAVED_VERSION,
+                payload: items,
+            }));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /** 同一条件（fingerprint 一致）があるか。保存件数は増やさない。 */
+    function hasDuplicate(items, condition) {
+        var fingerprint = conditionFingerprint(condition);
+        for (var i = 0; i < items.length; i += 1) {
+            if (items[i].fingerprint === fingerprint) {
+                return true;
+            }
+        }
+        return false;
     }
 
     function install(doc, win) {
@@ -297,6 +440,11 @@
         var form = targetDoc.querySelector("[data-screening-form]");
         var container = targetDoc.querySelector("[data-screening-container]");
         var composing = false;
+        var savedAnnouncement = targetDoc.querySelector(
+            "[data-screening-saved-announcement]"
+        );
+        var chips = form && form.querySelector("[data-screening-saved-chips]");
+        var savedList = readSavedConditions(targetWin);
 
         function writeUrl() {
             if (!targetWin.history || !targetWin.history.replaceState) {
@@ -321,6 +469,86 @@
                 inputs[i].value = Object.prototype.hasOwnProperty.call(condition, name)
                     ? condition[name] : "";
             }
+        }
+
+        function renderSavedChips() {
+            if (!chips) {
+                return;
+            }
+            // 再描画でフォーカス中のチップが消えると body へ飛ぶため復元する。
+            var active = targetDoc.activeElement;
+            var activeFingerprint = active && active.getAttribute
+                ? active.getAttribute("data-saved-chip") : null;
+            while (chips.firstChild) {
+                chips.removeChild(chips.firstChild);
+            }
+            var restored = null;
+            for (var i = 0; i < savedList.length; i += 1) {
+                (function (saved) {
+                    var button = targetDoc.createElement("button");
+                    button.type = "button";
+                    button.className = "chip";
+                    button.textContent = saved.label;
+                    button.setAttribute("data-saved-chip", saved.fingerprint);
+                    button.setAttribute("aria-label", saved.label + " の条件を適用");
+                    button.addEventListener("click", function () {
+                        var next = store.read();
+                        next.condition = saved.condition;
+                        next.offset = 0;
+                        store.write(next);
+                        applyFormValues();
+                        publish();
+                    });
+                    chips.appendChild(button);
+                    if (activeFingerprint && saved.fingerprint === activeFingerprint) {
+                        restored = button;
+                    }
+                })(savedList[i]);
+            }
+            if (restored && restored.focus) {
+                restored.focus();
+            }
+        }
+
+        function saveCondition() {
+            if (!form) {
+                return;
+            }
+            if (composing) {
+                return;
+            }
+            var condition = readCondition(form);
+            if (conditionFingerprint(condition) === "") {
+                announce(savedAnnouncement, "条件を入力してください。");
+                return;
+            }
+            if (hasDuplicate(savedList, condition)) {
+                // 保存自体は成功扱い。件数を増やさず、告知を一度だけ出す。
+                announce(savedAnnouncement, "同じ条件が保存されています。");
+                return;
+            }
+            var next = savedList.concat([{
+                label: conditionLabel(condition),
+                condition: normalizeState({
+                    version: SCHEMA_VERSION, condition: condition,
+                }).condition,
+                fingerprint: conditionFingerprint(condition),
+            }]);
+            if (!writeSavedConditions(targetWin, next)) {
+                announce(savedAnnouncement, "条件を保存できませんでした。");
+                return;
+            }
+            savedList = next;
+            renderSavedChips();
+            announce(savedAnnouncement, "保存しました。");
+        }
+
+        function resetConditions() {
+            store.write(defaultState());
+            applyFormValues();
+            syncServerIndicators();
+            publish();
+            announce(savedAnnouncement, "条件をリセットしました。");
         }
 
         function syncServerIndicators() {
@@ -374,6 +602,7 @@
         writeUrl();
         applyFormValues();
         syncServerIndicators();
+        renderSavedChips();
         if (targetDoc.addEventListener) {
             targetDoc.addEventListener("htmx:afterSettle", function (event) {
                 if (!container || !event.target || !event.target.closest ||
@@ -386,6 +615,14 @@
                     sort.key + " " + sort.direction + " で並び替えました");
             });
         }
+        // 他タブが同じ登録キーを更新したら、古いスナップショットで上書きしない。
+        targetWin.addEventListener("storage", function (event) {
+            if (event && event.key && event.key !== STORAGE_KEY) {
+                return;
+            }
+            savedList = readSavedConditions(targetWin);
+            renderSavedChips();
+        });
         targetWin.addEventListener("popstate", function () {
             store.write(stateFromQuery(targetWin.location.search));
             applyFormValues();
@@ -403,6 +640,14 @@
             var applyButton = form.querySelector("[data-screening-apply]");
             if (applyButton) {
                 applyButton.addEventListener("click", apply);
+            }
+            var saveButton = form.querySelector("[data-screening-save]");
+            if (saveButton) {
+                saveButton.addEventListener("click", saveCondition);
+            }
+            var resetButton = form.querySelector("[data-screening-reset]");
+            if (resetButton) {
+                resetButton.addEventListener("click", resetConditions);
             }
             var inputs = form.querySelectorAll("[data-filter-input]");
             for (var i = 0; i < inputs.length; i += 1) {
@@ -509,6 +754,13 @@
         applySortIndicator: applySortIndicator,
         focusScreeningCount: focusScreeningCount,
         announce: announce,
+        STORAGE_KEY: STORAGE_KEY,
+        SAVED_VERSION: SAVED_VERSION,
+        conditionFingerprint: conditionFingerprint,
+        conditionLabel: conditionLabel,
+        readSavedConditions: readSavedConditions,
+        writeSavedConditions: writeSavedConditions,
+        hasDuplicate: hasDuplicate,
         install: install,
     };
 

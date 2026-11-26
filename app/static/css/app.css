@@ -1008,3 +1008,45 @@ a.btn-primary:focus-visible {
         scroll-behavior: auto !important;
     }
 }
+
+/* Story 3.3: 保存済み条件チップ（htmx 差し替え対象外のフィルタ欄）。 */
+.screening-saved {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border, #e3e7ec);
+}
+
+.screening-saved__label {
+    font-size: 0.75rem;
+    color: var(--ink-secondary, #5c6879);
+    margin-right: 4px;
+}
+
+.screening-saved__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.screening-saved__chips .chip {
+    height: 26px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 10px;
+    border: 1px solid var(--border, #e3e7ec);
+    border-radius: 3px;
+    background: var(--surface-raised, #fff);
+    color: var(--link, #163a57);
+    font-size: 0.75rem;
+}
+
+.screening-saved__chips .chip:focus-visible {
+    outline: 2px solid var(--focus-ring, #163a57);
+    outline-offset: 2px;
+}

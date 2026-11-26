@@ -55,7 +55,7 @@ development_status:
   epic-3: in-progress
   3-1-複合条件による絞り込みとsql側フィルタリング: done
   3-2-ソート-state-とurlページネーションの復元: done
-  3-3-条件の保存-再利用と重複通知: backlog
+  3-3-条件の保存-再利用と重複通知: done
   3-4-csv-エクスポート-全件-条件引継ぎ: backlog
   epic-3-retrospective: optional
 

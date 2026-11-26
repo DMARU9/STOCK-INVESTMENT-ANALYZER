@@ -569,3 +569,22 @@ def test_stock_detail_restores_screening_query_as_return_link(client: TestClient
     for path in ("/stocks/7203.T", "/stocks", "/stocks?q=トヨタ"):
         doc = html.fromstring(client.get(path).text)
         assert doc.xpath("//a[@data-stock-detail-return]") == []
+
+
+def test_screening_page_renders_saved_condition_controls(client: TestClient):
+    """Story 3.3: 保存・リセット・保存済み条件のチップ領域が固定描画される."""
+    doc = html.fromstring(client.get("/screener").text)
+    form = doc.xpath("//*[@data-screening-form]")[0]
+    for attr in ("data-screening-save", "data-screening-reset"):
+        button = form.xpath(f".//button[@{attr}]")
+        assert len(button) == 1
+        assert button[0].get("type") == "button"
+    chips = form.xpath(".//*[@data-screening-saved-chips]")
+    assert len(chips) == 1
+    # 告知領域は htmx で差し替えられる結果コンテナの外側にある。
+    announcement = doc.xpath("//*[@data-screening-saved-announcement]")
+    assert len(announcement) == 1
+    assert announcement[0].get("role") == "status"
+    assert announcement[0].get("aria-live") == "polite"
+    container = doc.xpath("//*[@data-screening-container]")[0]
+    assert not container.xpath(".//*[@data-screening-saved-announcement]")

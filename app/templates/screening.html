@@ -22,8 +22,20 @@
             <label>開始 <input type="date" name="period_from" data-filter-input></label>
             <label>終了 <input type="date" name="period_to" data-filter-input></label>
         </fieldset>
-        <button type="button" class="btn btn-primary" data-screening-apply>条件を適用</button>
+        <div class="screening-filters__actions">
+            <button type="button" class="btn btn-primary" data-screening-apply>条件を適用</button>
+            <button type="button" class="btn btn-outline-secondary" data-screening-save>条件を保存</button>
+            <button type="button" class="btn btn-outline-secondary" data-screening-reset>リセット</button>
+        </div>
         <p class="screening-filters__hint">各入力で Enter を押すと条件が確定します（日本語入力中は確定しません）。</p>
+        {# Story 3.3: 保存済み条件チップと告知領域は htmx 差し替え対象外に固定する。 #}
+        <div class="screening-saved" data-screening-saved>
+            <span class="screening-saved__label">保存済み条件</span>
+            <div class="screening-saved__chips" data-screening-saved-chips
+                 role="group" aria-label="保存済み条件を適用"></div>
+        </div>
+        <p class="visually-hidden" data-screening-saved-announcement
+           role="status" aria-live="polite"></p>
     </form>
 </section>
 
