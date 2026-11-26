@@ -367,6 +367,24 @@ def test_stocks_page_wires_comparison_and_fundamentals(client: TestClient):
     assert "comparisonSymbols" in (fragment[0].get("hx-vals") or "")
 
 
+def test_auth_token_helper_is_single_source(client: TestClient):
+    """app.js / chart.js が共通 helper を使い、スクリプト順も正しい."""
+    root = Path(__file__).resolve().parents[4]
+    helper = (root / "app/static/js/auth-token.js").read_text()
+    assert "readAccessToken" in helper
+    for key in ("access_token", "accessToken", "token"):
+        assert key in helper
+    for name in ("app.js", "chart.js"):
+        js = (root / "app/static/js" / name).read_text()
+        assert "siaAuthToken.readAccessToken" not in js  # 直接キー列挙ではない
+        assert "helper.readAccessToken" in js
+        assert '"access_token"' not in js
+    res = client.get("/")
+    scripts = [s.get("src") for s in html.fromstring(res.text).xpath("//script[@src]")]
+    assert scripts.index("/static/js/auth-token.js") < scripts.index("/static/js/app.js")
+    assert scripts.index("/static/js/auth-token.js") < scripts.index("/static/js/dashboard.js")
+
+
 def test_app_js_resets_busy_on_resync():
     """再取得前に aria-busy を true へ戻し、解除カウンタをリセットする。"""
     root = Path(__file__).resolve().parents[4]

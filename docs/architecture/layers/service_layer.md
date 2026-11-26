@@ -50,7 +50,7 @@ graph TB
   Repo["Repositories層"]
   External["外部API (Yahoo Finance等)"]
 
-  API -->|スキーマデータ| Service
+  API -->|Epic 2 DI: get_fundamental_view_service / get_stock_master_service / get_stock_price_service 他| Service
   Service -->|複数リポジトリ組み合わせ| Repo
   Repo -->|取得結果| Service
   Service -->|トランザクション管理| Service

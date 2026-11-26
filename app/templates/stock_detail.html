@@ -56,7 +56,7 @@
         <label for="fundamentals-symbol">銘柄コード</label>
         <input id="fundamentals-symbol" type="text" autocomplete="off"
                placeholder="例: 7203.T" data-fundamentals-input
-               x-model="draft" @keydown.enter.prevent="add()">
+               x-model="draft" @keydown="onInputKeydown($event)">
         <button type="button" data-fundamentals-add @click="add()"
                 x-bind:disabled="!canAdd">追加</button>
         <p class="fundamentals-hint" role="status" aria-live="polite"

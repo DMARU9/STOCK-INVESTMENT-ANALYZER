@@ -16,9 +16,14 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 CHART_JS = PROJECT_ROOT / "app" / "static" / "js" / "chart.js"
+AUTH_JS = PROJECT_ROOT / "app" / "static" / "js" / "auth-token.js"
 
 NODE_PROBE = r"""
 const assert = require('assert');
+// 共通トークン helper を Node でもロードし、app.js と同じキー列挙を共有する。
+global.sessionStorage = { getItem: k => k === 'access_token' ? 'session-token' : null };
+global.localStorage = { getItem: k => k === 'token' ? 'local-token' : null };
+require(AUTH_PATH);
 const adapter = require(JS_PATH);
 
 // ---- 8 タイムフレームと 4h のクライアント側集約 -----------------------
@@ -221,6 +226,21 @@ const fetchJson = (url, options) => {
   // 単一パネルの aria-labelledby が選択タブへ追従する。
   assert.strictEqual(panel.attrs['aria-labelledby'], 'chart-tab-1wk');
   console.log('chart node probe: PASS');
+
+  // data-symbol が空のときは `/chart//<tf>` を叩かず no-data を表示する
+  const blankPanel = {attrs:{}, setAttribute(k,v){this.attrs[k]=v;}};
+  const blankEmpty = {textContent:'', attrs:{}, setAttribute(k,v){this.attrs[k]=v;},
+    removeAttribute(k){delete this.attrs[k];}};
+  const blankNodes = {
+    root: {getAttribute: () => ''}, tabs, panel: blankPanel, canvas: null, label, tooltip,
+    table: null, empty: blankEmpty,
+  };
+  const before = fetched.length;
+  const blankState = adapter.controller();
+  await adapter.selectTimeframe(blankState, blankNodes, '1m', fetchJson);
+  assert.strictEqual(fetched.length, before);
+  assert.strictEqual(blankPanel.attrs['aria-busy'], 'false');
+  assert.strictEqual(blankEmpty.textContent, adapter.NO_DATA_MESSAGE);
 })().catch(err => { console.error(err); process.exit(1); });
 
 // ---- タブ矢印キーで selectTimeframe が走り、パネル参照も更新される -------
@@ -314,6 +334,7 @@ const focusNodes = {root:{getAttribute:() => '7203.T'}, tabs:[],
 const focusTab = {getAttribute:k => k === 'data-chart-tab' ? '1m' : null,
                   setAttribute(){}, addEventListener(){}};
 const focusState = adapter.mount({
+  getAttribute: () => '7203.T',
   querySelector: sel => sel === '[data-chart]' ? focusNodes.root :
     (sel === '[data-chart-canvas]' ? focusNodes.canvas :
      sel === '[data-chart-aria-label]' ? focusLabel :
@@ -333,7 +354,9 @@ const focusState = adapter.mount({
 
 
 def _probe_source() -> str:
-    return NODE_PROBE.replace("JS_PATH", json.dumps(str(CHART_JS)))
+    return NODE_PROBE.replace("AUTH_PATH", json.dumps(str(AUTH_JS))).replace(
+        "JS_PATH", json.dumps(str(CHART_JS))
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

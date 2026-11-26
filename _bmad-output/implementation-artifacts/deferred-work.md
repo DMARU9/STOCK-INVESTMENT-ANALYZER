@@ -179,3 +179,8 @@ Story 1.1 のレビューで、今回の変更範囲外として記録した項�
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-4-fundamentals.md`
   summary: 純利益／ROE は EDINET モデルに保存列が無く常に `—`
   evidence: spec の Design Notes どおり `net_income` / `roe` は DTO 上 `None` 固定。7指標中2つが常に欠損の状態は v1 の既知制約であり、列追加（Alembic）または別期的な算出ロジックは別 Story で契約を更新する。
+
+## Epic 2 retro A6 判断（2026-11-26）
+
+- 初期描画1秒（Story 2.3）の実ブラウザ実測は未実施 → v1 受入・deferred。実データ接続時に `perf-dashboard-baseline.md` の再計測導線に従って計測する。
+- ファンダメンタル比較の通貨／パーセント単位表示（Story 2.4）は planning 側の表示契約変更を伴うため v1 受入・deferred。単位・丸め規則を確定する後続 Story で対応する。

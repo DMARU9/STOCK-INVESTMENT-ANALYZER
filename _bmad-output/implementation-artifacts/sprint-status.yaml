@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-24-2026 22:05
-last_updated: 11-26-2026 12:45
+last_updated: 11-26-2026 15:05
 project: STOCK-INVESTMENT-ANALYZER
 project_key: NOKEY
 tracking_system: file-system
@@ -50,7 +50,7 @@ development_status:
   2-2-ohlcv-チャートスキーマと価格-api-の統一: done
   2-3-8タイムフレームチャートとキーボード操作: done
   2-4-ファンダメンタル表示と複数銘柄比較: done
-  epic-2-retrospective: optional
+  epic-2-retrospective: done
 
   epic-3: backlog
   3-1-複合条件による絞り込みとsql側フィルタリング: backlog
@@ -136,3 +136,47 @@ action_items:
     owner: "dev"
     status: done
     ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-1-retro-11-25-2026.md"
+  - id: "epic-2-retro-item-11-comparison-js-の-comparison-changed-を-bod"
+    epic: 2
+    action: "comparison.js の comparison:changed を body へ dispatch し、htmx 購読側まで Node
+      probe で検証する"
+    owner: "dev"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-12-比較入力の-enter-に-ime-guard-を追加し-node-probe"
+    epic: 2
+    action: "比較入力の Enter に IME guard を追加し、Node probe で日本語確定時の誤発火を防ぐ"
+    owner: "dev"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-13-data-symbol-空時に-chart-fetch-をスキップし-stock"
+    epic: 2
+    action: "data-symbol 空時に chart fetch をスキップし、/stocks で空 URL リクエストが出ないことを検証する"
+    owner: "dev"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-14-app-js-と-chart-js-の-readaccesstoken-を共通化"
+    epic: 2
+    action: "app.js と chart.js の readAccessToken を共通化／キー列挙共有とし drift 検証を追加する"
+    owner: "dev"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-15-spec-2-3-の-happy_tab-を選択タブフォーカスへ修正し-erro"
+    epic: 2
+    action: "spec-2-3 の HAPPY_TAB を選択タブフォーカスへ修正し error row を追記、層別 Mermaid 図へ DI provider
+      を反映する"
+    owner: "dev + docs"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-16-通貨-パーセント単位表示と初期描画1秒実測を実データ接続時に実施するか-v1-受"
+    epic: 2
+    action: "通貨・パーセント単位表示と初期描画1秒実測を実データ接続時に実施するか v1 受入かを決定する"
+    owner: "dev + PM"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"
+  - id: "epic-2-retro-item-17-比較入力の-t-接尾辞を除去するか案内を-7203-へ統一し-解決済みコードで7"
+    epic: 2
+    action: "比較入力の .T 接尾辞を除去するか案内を 7203 へ統一し、解決済みコードで7指標が表示されるテストを追加する"
+    owner: "dev"
+    status: done
+    ref: "/home/takumi/github/STOCK-INVESTMENT-ANALYZER/_bmad-output/implementation-artifacts/epic-2-retro-11-26-2026.md"

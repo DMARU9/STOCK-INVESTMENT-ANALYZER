@@ -28,8 +28,9 @@ context:
 
 | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |----------|--------------|---------------------------|----------------|
-| HAPPY_TAB | タブ `1h` 選択 | `OHLCVPoint[]` を Lightweight Charts で描画、`aria-selected=true`、パネルへフォーカス | なし |
+| HAPPY_TAB | タブ `1h` 選択 | `OHLCVPoint[]` を Lightweight Charts で描画、`aria-selected=true`、選択タブへフォーカス（WAI-ARIA 準拠。パネルへ移さない） | なし |
 | LOADING | データ待ち | 高さ固定骨格、`aria-busy=true`、完了で false | なし |
+| ERROR | fetch 失敗／ライブラリ例外 | `role=alert` + `データ取得に失敗しました。`、no-data と区別、`aria-busy=false` | 共有エラー契約（HTTP 失敗時は error partial） |
 | A11Y_CANVAS | canvas focus | `role=img` + aria-label（期間・終値・出来高）が読み上げられる | なし |
 | CROSSHAIR | ArrowLeft/Right | crosshair が1点移動、ツールチップ更新 | なし |
 | TOOLTIP | hover vs focus | 同一内容のツールチップが表示される | なし |
@@ -70,6 +71,8 @@ context:
 - Given データなし timeframes、when 選択、then 固定メッセージが出て他タブは操作可能なままになる。
 
 ## Spec Change Log
+
+- 2026-11-26 (Epic 2 retro A5): HAPPY_TAB のフォーカス先を「パネル」から「選択タブ」へ修正（WAI-ARIA の tab パターンに準拠した実装と整合）。I/O Matrix に ERROR row（no-data と実障害の分離）を追記。
 
 ## Review Triage Log
 

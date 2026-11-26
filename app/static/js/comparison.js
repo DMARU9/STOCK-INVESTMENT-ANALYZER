@@ -23,6 +23,19 @@
         return [];
     }
 
+    /**
+     * 比較対象の canonical 形。JPX コードの `.T` 接尾辞を除く。
+     *
+     * チャート API は `7203.T` を要求するが、ファンダメンタルの
+     * StockCodeMapping は `7203` で照合するため、比較 state は素のコードで
+     * 統一する（案内は `7203.T` でも受け付ける）。
+     */
+    function canonicalSymbol(value) {
+        var normalized = String(value || "").trim().toUpperCase();
+        var jpx = /^([0-9]{4})\.[A-Z]{1,2}$/.exec(normalized);
+        return jpx ? jpx[1] : normalized;
+    }
+
     /** 入力値を検証して配列へ正規化する（重複排除・順序保持）。 */
     function normalizeSymbols(values) {
         if (!Array.isArray(values)) {
@@ -35,8 +48,8 @@
             if (typeof value !== "string" || !SYMBOL_PATTERN.test(value)) {
                 return null;
             }
-            var key = value.toUpperCase();
-            if (seen[key]) {
+            var key = canonicalSymbol(value);
+            if (!SYMBOL_PATTERN.test(key) || seen[key]) {
                 return null;
             }
             seen[key] = true;
@@ -135,7 +148,12 @@
             return;
         }
         lastEmittedSignature = current;
-        window.dispatchEvent(
+        // htmx の `from:body` は document.body のリスナで購読するため、window
+        // 発行だと届かない（DOM イベントは target から親へ伝播する）。
+        var root = typeof window !== "undefined" ? window : global;
+        var doc = root.document || (global.document || {});
+        var target = doc.body || root;
+        target.dispatchEvent(
             new CustomEvent("comparison:changed", {
                 detail: { symbols: symbols },
             })
@@ -151,7 +169,7 @@
     };
 
     function isAddable(component) {
-        var value = String(component.draft || "").trim().toUpperCase();
+        var value = canonicalSymbol(component.draft);
         return SYMBOL_PATTERN.test(value)
             && component.symbols.indexOf(value) === -1
             && component.symbols.length < MAX_SYMBOLS;
@@ -200,8 +218,20 @@
                 }
             },
 
+            /** IME 合成中（日本語入力確定前）の Enter を比較追加として扱わない. */
+            onInputKeydown: function (event) {
+                if (!event || event.key !== "Enter") {
+                    return;
+                }
+                if (event.isComposing || event.keyCode === 229) {
+                    return;
+                }
+                event.preventDefault();
+                this.add();
+            },
+
             add: function () {
-                var value = String(this.draft || "").trim().toUpperCase();
+                var value = canonicalSymbol(this.draft);
                 if (!SYMBOL_PATTERN.test(value) || this.symbols.indexOf(value) !== -1
                         || this.symbols.length >= MAX_SYMBOLS) {
                     this.announce("有効な銘柄コードを入力してください。");

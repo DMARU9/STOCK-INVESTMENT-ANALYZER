@@ -9,24 +9,12 @@
     "use strict";
 
     /**
-     * 既存の JWT を htmx のフラグメント要求へ付与する.
-     *
-     * 認証 UI は v1 外のため、ログイン済みブラウザが保持するトークンを
-     * localStorage / sessionStorage から読み取る。無い場合は何も付けず、
-     * サーバ側の既存認証ハンドラが 401 を返す（認証基盤は変更しない）。
+     * JWT を htmx フラグメント要求へ付与する。
+     * キー列挙は auth-token.js の単一 helper に集約する（chart.js と共有）。
      */
     function readAccessToken() {
-        var keys = ["access_token", "accessToken", "token"];
-        var stores = [window.sessionStorage, window.localStorage];
-        for (var s = 0; s < stores.length; s += 1) {
-            for (var k = 0; k < keys.length; k += 1) {
-                var value = stores[s] && stores[s].getItem(keys[k]);
-                if (value) {
-                    return value;
-                }
-            }
-        }
-        return null;
+        var helper = window.siaAuthToken;
+        return helper ? helper.readAccessToken(window) : null;
     }
 
     document.addEventListener("htmx:configRequest", function (event) {

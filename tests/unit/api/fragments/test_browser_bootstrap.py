@@ -16,6 +16,7 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 APP_JS = PROJECT_ROOT / "app" / "static" / "js" / "app.js"
+AUTH_JS = PROJECT_ROOT / "app" / "static" / "js" / "auth-token.js"
 
 NODE_PROBE = r"""
 const assert = require('assert');
@@ -37,6 +38,10 @@ global.window = {
   sessionStorage: {getItem: k => k in session ? session[k] : null},
   localStorage: {getItem: k => k in local ? local[k] : null},
 };
+// A4: app.js は auth-token.js の共通 helper を参照する。ブラウザでは
+// base.html が先に読み込むため、probe でも同じ順序を再現する。
+require(AUTH_PATH);
+global.window.siaAuthToken = globalThis.siaAuthToken;
 require(APP_JS);
 function fire(name, event) { (listeners[name] || []).forEach(fn => fn(event)); }
 
@@ -76,7 +81,9 @@ console.log('browser bootstrap node probe: PASS');
 
 def _probe_source() -> str:
     """Node 実行用ソースを組み立てる。"""
-    return NODE_PROBE.replace("APP_JS", json.dumps(str(APP_JS)))
+    return NODE_PROBE.replace("AUTH_PATH", json.dumps(str(AUTH_JS))).replace(
+        "APP_JS", json.dumps(str(APP_JS))
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

@@ -265,17 +265,8 @@
     }
 
     function readAccessToken() {
-        var keys = ["access_token", "accessToken", "token"];
-        var stores = [global.sessionStorage, global.localStorage];
-        for (var s = 0; s < stores.length; s += 1) {
-            for (var k = 0; k < keys.length; k += 1) {
-                var value = stores[s] && stores[s].getItem(keys[k]);
-                if (value) {
-                    return value;
-                }
-            }
-        }
-        return null;
+        var helper = global.siaAuthToken;
+        return helper ? helper.readAccessToken(global) : null;
     }
 
     function parseTime(time) {
@@ -360,6 +351,12 @@
         var symbol = nodes.root && nodes.root.getAttribute
             ? nodes.root.getAttribute("data-symbol")
             : "";
+        if (!symbol || !String(symbol).trim()) {
+            // コード未選択の /stocks スケルトンでは `/chart//<tf>` を叩かない。
+            showNoData(nodes.panel, nodes.empty);
+            setBusy(nodes.panel, false);
+            return Promise.resolve(state);
+        }
         var token = readAccessToken();
         var headers = {};
         if (token) {
