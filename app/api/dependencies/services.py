@@ -21,7 +21,9 @@ from app.api.dependencies.repositories import (
 )
 from app.repositories.latest_stocks_repository import LatestStocksRepository
 from app.repositories.market_data.edinet import (
+    EdinetBalanceSheetRepository,
     EdinetDividendMetricsRepository,
+    EdinetDocumentRepository,
     EdinetProfitAndLossRepository,
     EdinetStockDividendRepository,
 )
@@ -30,6 +32,7 @@ from app.repositories.market_data.stock_master import (
     StockMasterRepository,
     StockMasterUpdatesRepository,
 )
+from app.services.query.fundamental_view_service import FundamentalViewService
 from app.services.data_synchronization.market_data.dividend_yield_history import (
     DividendYieldHistoryService,
 )
@@ -247,6 +250,27 @@ def get_stock_price_service(
         converter=converter,
         validator=validator,
         stock_master_service=stock_master,
+    )
+
+
+# Story 2.4: ファンダメンタル表示（None→0 変換を行う FinancialQueryService は使わない）。
+def get_fundamental_view_service(
+    db: AsyncSession = Depends(get_db),
+) -> FundamentalViewService:
+    """ファンダメンタル読み取り Service を提供する依存性プロバイダ.
+
+    Args:
+        db: 非同期 DB セッション
+
+    Returns:
+        FundamentalViewService: 表示／比較用の読み取り Service
+    """
+    return FundamentalViewService(
+        balance_repo=EdinetBalanceSheetRepository(session=db),
+        profit_and_loss_repo=EdinetProfitAndLossRepository(session=db),
+        dividend_metrics_repo=EdinetDividendMetricsRepository(session=db),
+        document_repo=EdinetDocumentRepository(session=db),
+        stock_code_mapping_repo=StockCodeMappingRepository(session=db),
     )
 
 

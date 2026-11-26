@@ -15,11 +15,16 @@ from pathlib import Path
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-BASE_HTML = PROJECT_ROOT / "app" / "templates" / "base.html"
+TEMPLATES = (
+    PROJECT_ROOT / "app" / "templates" / "base.html",
+    PROJECT_ROOT / "app" / "templates" / "stock_detail.html",
+)
 CDN_SOURCES = (
     "https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css",
     "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js",
     "https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js",
+    "https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/"
+    "lightweight-charts.standalone.production.js",
 )
 
 
@@ -32,7 +37,7 @@ def _sri(url: str) -> str:
 @pytest.mark.skipif(os.getenv("RUN_SRI_CHECK") != "1", reason="set RUN_SRI_CHECK=1 to enable")
 def test_cdn_sri_matches_live_bytes():
     """固定 CDN の SRI がテンプレートの固定値と一致する."""
-    html = BASE_HTML.read_text(encoding="utf-8")
+    html = "\n".join(path.read_text(encoding="utf-8") for path in TEMPLATES)
     for url in CDN_SOURCES:
         assert url in html
         marker = f'="{url}"'

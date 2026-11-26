@@ -15,11 +15,14 @@ from fastapi.responses import HTMLResponse
 
 from app.api.dependencies.auth import get_current_active_user
 from app.api.dependencies.services import (
+    get_fundamental_view_service,
     get_latest_stocks_refresh_service,
     get_portfolio_valuation_service,
+    get_stock_master_service,
 )
 from app.exceptions.base import AppException
 from app.exceptions.handlers import _get_or_create_request_id, _render_fragment_error
+from app.services.data_synchronization.market_data.stock_master import StockMasterService
 from app.services.data_synchronization.views.latest_stocks.refresh import (
     LatestStocksRefreshService,
 )
@@ -28,6 +31,7 @@ from app.services.portfolio import (
     PortfolioValuationService,
     get_dashboard_freshness,
 )
+from app.services.query.fundamental_view_service import FundamentalViewService
 from app.templates_config import templates
 from app.utils.config import get_settings
 
@@ -256,3 +260,64 @@ async def dashboard_news(
     """ニュースフラグメント. v1 はデータソースを持たないため失敗を返す."""
     freshness.mark_unavailable(current_user.id)
     raise _unavailable("最新ニュース")
+
+
+@router.get("/stock_detail/search", response_class=HTMLResponse)
+async def stock_detail_search(
+    request: Request,
+    q: str = "",
+    limit: int = 100,
+    offset: int = 0,
+    service: StockMasterService = Depends(get_stock_master_service),
+) -> HTMLResponse:
+    """銘柄検索候補を ``text/html`` で描画する.
+
+    Service が返す DTO のみをテンプレートへ渡す。検索失敗は例外を透過させ、
+    共有ハンドラが ``partials/error.html`` を描画する。
+    """
+    try:
+        result = await service.search_symbols(
+            q, limit=max(1, min(limit, 100)), offset=max(0, offset)
+        )
+    except Exception as exc:
+        # 共有エラーハンドラへ委ね、partials/error.html を描画させる。
+        raise AppException(
+            message="銘柄検索に失敗しました。",
+            error_code="STOCK_SEARCH_FAILED",
+            status_code=503,
+            context={"original_error": exc},
+        ) from exc
+    return _render(
+        request,
+        "partials/stock_detail/search.html",
+        {"result": result, "query": q},
+    )
+
+
+@router.get("/stock_detail/fundamentals", response_class=HTMLResponse)
+async def stock_detail_fundamentals(
+    request: Request,
+    symbols: str = "",
+    service: FundamentalViewService = Depends(get_fundamental_view_service),
+) -> HTMLResponse:
+    """ファンダメンタル比較テーブルを ``text/html`` で描画する.
+
+    `symbols` はカンマ区切り（利用者の比較追加順）。Service が返す DTO だけを
+    テンプレートへ渡し、欠損はテンプレート側で em dash として描画する。
+    取得失敗は共有エラーハンドラへ委ねる。
+    """
+    selected = [s.strip() for s in symbols.split(",") if s.strip()][:100]
+    try:
+        result = await service.get_comparison(selected, limit=100, offset=0)
+    except Exception as exc:
+        raise AppException(
+            message="ファンダメンタルデータの取得に失敗しました。",
+            error_code="FUNDAMENTALS_UNAVAILABLE",
+            status_code=503,
+            context={"original_error": exc},
+        ) from exc
+    return _render(
+        request,
+        "partials/stock_detail/fundamentals.html",
+        {"result": result, "symbols": selected},
+    )

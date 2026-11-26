@@ -9,12 +9,15 @@ from fastapi import APIRouter, Depends, Query
 from fastapi import status as http_status
 from pydantic import BaseModel
 
+from app.api.dependencies.auth import get_current_active_user
 from app.api.dependencies.services import get_stock_master_service
 from app.exceptions.business import ServiceError
 from app.exceptions.database import RecordNotFoundError
+from app.schemas.stock_master import StockSearchResponse
 from app.services.data_synchronization.market_data.stock_master import StockMasterService
 
 router = APIRouter(tags=["stock-master"])
+MAX_SEARCH_LIMIT = 100
 
 
 class FetchResponse(BaseModel):
@@ -169,6 +172,42 @@ async def get_all_active_symbols(
     except Exception as e:
         raise ServiceError(
             message=f"Failed to retrieve stock symbols: {str(e)}",
+        ) from e
+
+
+@router.get(
+    "/symbols/search",
+    response_model=StockSearchResponse,
+    status_code=http_status.HTTP_200_OK,
+)
+async def search_stock_symbols(
+    q: str = Query("", max_length=100, description="銘柄コードまたは名称の部分一致クエリ"),
+    limit: int = Query(100, ge=1, description="取得件数（上限100）"),
+    offset: int = Query(0, ge=0, description="取得開始位置"),
+    service: StockMasterService = Depends(get_stock_master_service),
+    current_user=Depends(get_current_active_user),
+) -> StockSearchResponse:
+    """銘柄コード／名称の部分一致で候補を返す.
+
+    `limit` は上限100へ丸める。総件数は paging の影響を受けない。
+
+        **関連テーブル:**
+        - 読取: `stock_master`
+
+    Args:
+        q (str): 検索クエリ文字列
+        limit (int): 取得件数
+        offset (int): 取得開始位置
+        service (StockMasterService): 銘柄マスタサービス
+
+    Returns:
+        StockSearchResponse: 候補と総件数を含む envelope
+    """
+    try:
+        return await service.search_symbols(q, limit=min(limit, MAX_SEARCH_LIMIT), offset=offset)
+    except Exception as e:
+        raise ServiceError(
+            message=f"Failed to search stock symbols: {str(e)}",
         ) from e
 
 

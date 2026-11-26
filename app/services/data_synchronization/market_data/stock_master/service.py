@@ -12,6 +12,7 @@ from app.repositories.market_data.stock_master import (
     StockMasterRepository,
     StockMasterUpdatesRepository,
 )
+from app.schemas.stock_master import StockSearchCandidate, StockSearchResponse
 from app.services.data_synchronization.market_data.stock_master.converter import (
     StockMasterConverter,
 )
@@ -115,6 +116,30 @@ class StockMasterService:
                 extra={"market": market, "error": str(exc)},
             )
             raise
+
+    async def search_symbols(
+        self, query: str, *, limit: int = 100, offset: int = 0
+    ) -> StockSearchResponse:
+        """コード／名称の部分一致で候補を検索し、DTO の envelope を返す.
+
+        Args:
+            query (str): 検索クエリ文字列
+            limit (int): 取得上限（1〜100）
+            offset (int): 取得開始位置
+
+        Returns:
+            StockSearchResponse: 候補と総件数を含む envelope
+
+        Raises:
+            Exception: リポジトリ呼び出し中の例外を透過します
+        """
+        rows, total = await self.repo.search_page(query, limit=limit, offset=offset)
+        return StockSearchResponse(
+            items=[StockSearchCandidate(code=row.stock_code, name=row.stock_name) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     async def get_symbols_by_sector(self, sector: str) -> List[str]:
         """業種でフィルタした銘柄コードを返します.

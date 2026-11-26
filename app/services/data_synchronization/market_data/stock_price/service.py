@@ -30,6 +30,13 @@ from app.repositories.market_data.stock_price import (
     StockData15mRepository,
     StockData30mRepository,
 )
+from app.schemas.chart import (
+    MAX_CHART_LIMIT,
+    OHLCVPoint,
+    OHLCVResponse,
+    _time_format_for_timeframe,
+    _to_jst_date_string,
+)
 from app.schemas.stock_data import StockPriceCreate
 from app.services.data_synchronization.market_data.stock_price.converter import StockPriceConverter
 from app.services.data_synchronization.market_data.stock_price.fetcher import StockPriceFetcher
@@ -581,6 +588,80 @@ class StockPriceService:
             rows.append(d)
 
         return rows
+
+    async def get_ohlcv_for_chart(
+        self,
+        db: AsyncSession,
+        symbol: str,
+        timeframe: str,
+        limit: int = MAX_CHART_LIMIT,
+        offset: int = 0,
+    ) -> OHLCVResponse:
+        """チャート契約用の OHLCV envelope を返す.
+
+        Repository から時刻昇順で取得し、Pydantic DTO へ変換する。
+        ``adj_close`` が存在する場合は ``close`` へ正規化し、
+        ``volume`` が None の場合は 0 に置換せずそのまま保持する。
+
+        Args:
+            db (AsyncSession): DB セッション
+            symbol (str): 銘柄コード
+            timeframe (str): 時間軸
+            limit (int): 取得上限（最大100）
+            offset (int): 取得開始位置
+
+        Returns:
+            OHLCVResponse: 時系列 DTO と総件数を含む envelope
+
+        Raises:
+            FieldValidationError: timeframe が無効な場合
+        """
+        repo_class = TIMEFRAME_REPOSITORY_MAP.get(timeframe)
+        if not repo_class:
+            raise FieldValidationError(message=f"Invalid timeframe: {timeframe}")
+
+        time_format = _time_format_for_timeframe(timeframe)
+        bounded_limit = max(1, min(limit, MAX_CHART_LIMIT))
+        repo = repo_class(session=db)  # type: ignore[abstract]
+
+        count = await repo.count_by_symbol_for_chart(symbol)
+        # SQL は時刻昇順・生レコード単位でページングする。JST 正規化後の
+        # 重複排除はページ内で行うため、ページ内 item 数が limit を超える
+        # ことはなく、total はページング非依存の生レコード数となる。
+        rows = await repo.get_by_symbol_asc(symbol=symbol, limit=bounded_limit, offset=offset)
+
+        items: List[OHLCVPoint] = []
+        seen_times = set()
+        for row in rows:
+            time_value = getattr(row, "timestamp", None) or getattr(row, "date", None)
+            if time_value is None:
+                continue
+            # timeframe ごとの表示形式で JST 正規化（intraday は HH:MM を維持）
+            point_time = _to_jst_date_string(time_value, time_format=time_format)
+            # 正規化後の時刻が完全に一致する行のみ排除する（同日別時刻は残る）
+            if point_time in seen_times:
+                continue
+            seen_times.add(point_time)
+            adj_close = getattr(row, "adj_close", None)
+            close = adj_close if adj_close is not None else row.close
+            items.append(
+                OHLCVPoint(
+                    time=point_time,
+                    open=float(row.open),
+                    high=float(row.high),
+                    low=float(row.low),
+                    close=float(close),
+                    volume=(None if row.volume is None else int(row.volume)),
+                )
+            )
+
+        items.sort(key=lambda point: point.time)
+        return OHLCVResponse(
+            items=items,
+            total=count,
+            limit=bounded_limit,
+            offset=offset,
+        )
 
     async def delete_all_for_timeframe(self, db: AsyncSession, timeframe: str) -> int:
         """指定時間軸の全データを削除して削除件数を返す.

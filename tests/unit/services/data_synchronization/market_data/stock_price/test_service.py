@@ -222,3 +222,188 @@ class TestStockPriceService:
         deleted = await self.service.delete_all_for_timeframe(db=mock_db, timeframe="1d")
         assert deleted == 5
         mock_db.commit.assert_awaited()
+
+    @pytest.mark.asyncio
+    async def test_get_ohlcv_for_chart_normalizes_rows(self, monkeypatch):
+        """DTO 変換が adj_close を close に統合し JST 日付化すること."""
+        from datetime import datetime, timezone
+
+        import app.services.data_synchronization.market_data.stock_price.service as svc_mod
+
+        class Row:
+            def __init__(self, timestamp, adj_close, volume):
+                self.timestamp = timestamp
+                self.open = 10
+                self.high = 11
+                self.low = 9
+                self.close = 10.5
+                self.adj_close = adj_close
+                self.volume = volume
+
+        rows = [
+            Row(datetime(2024, 1, 3, 9, 0), None, 100),
+            Row(datetime(2024, 1, 1, 23, 30, tzinfo=timezone.utc), 9.2, None),
+        ]
+
+        class FakeRepo:
+            def __init__(self, session=None):
+                self._session = session
+
+            async def count_by_symbol_for_chart(self, symbol):
+                return 2
+
+            async def get_by_symbol_asc(self, *, symbol, limit, offset):
+                assert limit == 100
+                return rows
+
+        monkeypatch.setitem(svc_mod.TIMEFRAME_REPOSITORY_MAP, "1d", FakeRepo)
+
+        resp = await self.service.get_ohlcv_for_chart(
+            db=MagicMock(), symbol="7203.T", timeframe="1d", limit=10000
+        )
+
+        dumped = resp.model_dump()
+        assert resp.limit == 100
+        assert resp.total == 2
+        # UTC 23:30 は JST で翌日 2024-01-02、adj_close が close を上書きし、
+        # volume は None のまま（0 置換なし）。時刻は昇順に並ぶ。
+        assert dumped["items"][0]["time"] == "2024-01-02"
+        assert dumped["items"][0]["close"] == 9.2
+        assert dumped["items"][0]["volume"] is None
+        assert dumped["items"][1]["time"] == "2024-01-03"
+        assert dumped["items"][1]["close"] == 10.5
+        assert dumped["items"][1]["volume"] == 100
+
+    @pytest.mark.asyncio
+    async def test_get_ohlcv_for_chart_deduplicates_and_sorts(self, monkeypatch):
+        """同日行は重複排除され、time は昇順になること."""
+        from datetime import datetime
+
+        import app.services.data_synchronization.market_data.stock_price.service as svc_mod
+
+        class Row:
+            def __init__(self, timestamp, close):
+                self.timestamp = timestamp
+                self.open = 1
+                self.high = 2
+                self.low = 0.5
+                self.close = close
+                self.adj_close = None
+                self.volume = 1
+
+        rows = [
+            Row(datetime(2024, 1, 3, 9, 0), 3),
+            Row(datetime(2024, 1, 3, 10, 0), 33),  # 同日重複
+            Row(datetime(2024, 1, 1, 9, 0), 1),
+        ]
+
+        class FakeRepo:
+            def __init__(self, session=None):
+                self._session = session
+
+            async def count_by_symbol_for_chart(self, symbol):
+                return len(rows)
+
+            async def get_by_symbol_asc(self, *, symbol, limit, offset):
+                return rows
+
+        monkeypatch.setitem(svc_mod.TIMEFRAME_REPOSITORY_MAP, "1d", FakeRepo)
+
+        resp = await self.service.get_ohlcv_for_chart(
+            db=MagicMock(), symbol="7203.T", timeframe="1d"
+        )
+        times = [item["time"] for item in resp.model_dump()["items"]]
+        assert times == ["2024-01-01", "2024-01-03"]
+        assert times == sorted(set(times))
+
+    @pytest.mark.asyncio
+    async def test_get_ohlcv_for_chart_keeps_same_day_intraday_bars(self, monkeypatch):
+        """intraday では同日の別時刻バーが HH:MM 付きで残ること."""
+        from datetime import datetime
+
+        import app.services.data_synchronization.market_data.stock_price.service as svc_mod
+
+        class Row:
+            def __init__(self, timestamp, close):
+                self.timestamp = timestamp
+                self.open = 1
+                self.high = 2
+                self.low = 0.5
+                self.close = close
+                self.adj_close = None
+                self.volume = 1
+
+        # 同一日 (2024-01-01 JST) の 09:00 と 09:30 は別バーとして残る
+        rows = [
+            Row(datetime(2024, 1, 1, 9, 0), 1),
+            Row(datetime(2024, 1, 1, 9, 30), 2),
+        ]
+
+        class FakeRepo:
+            def __init__(self, session=None):
+                self._session = session
+
+            async def count_by_symbol_for_chart(self, symbol):
+                return len(rows)
+
+            async def get_by_symbol_asc(self, *, symbol, limit, offset):
+                return rows
+
+        monkeypatch.setitem(svc_mod.TIMEFRAME_REPOSITORY_MAP, "1m", FakeRepo)
+
+        resp = await self.service.get_ohlcv_for_chart(
+            db=MagicMock(), symbol="7203.T", timeframe="1m"
+        )
+        times = [item["time"] for item in resp.model_dump()["items"]]
+        assert times == ["2024-01-01T09:00", "2024-01-01T09:30"]
+
+    @pytest.mark.asyncio
+    async def test_get_ohlcv_for_chart_removes_exact_duplicate_timestamps(self, monkeypatch):
+        """正規化後に完全同一の時刻を持つ行のみ排除されること."""
+        from datetime import datetime
+
+        import app.services.data_synchronization.market_data.stock_price.service as svc_mod
+
+        class Row:
+            def __init__(self, timestamp, close):
+                self.timestamp = timestamp
+                self.open = 1
+                self.high = 2
+                self.low = 0.5
+                self.close = close
+                self.adj_close = None
+                self.volume = 1
+
+        rows = [
+            Row(datetime(2024, 1, 1, 9, 0, 0), 1),
+            Row(datetime(2024, 1, 1, 9, 0, 30), 99),  # 秒以下切捨てで同一 => 除外
+            Row(datetime(2024, 1, 1, 9, 30, 0), 2),
+        ]
+
+        class FakeRepo:
+            def __init__(self, session=None):
+                self._session = session
+
+            async def count_by_symbol_for_chart(self, symbol):
+                return len(rows)
+
+            async def get_by_symbol_asc(self, *, symbol, limit, offset):
+                return rows
+
+        monkeypatch.setitem(svc_mod.TIMEFRAME_REPOSITORY_MAP, "5m", FakeRepo)
+
+        resp = await self.service.get_ohlcv_for_chart(
+            db=MagicMock(), symbol="7203.T", timeframe="5m"
+        )
+        times = [item["time"] for item in resp.model_dump()["items"]]
+        assert times == ["2024-01-01T09:00", "2024-01-01T09:30"]
+        assert len(resp.items) <= resp.limit
+        assert times == sorted(set(times))
+
+    @pytest.mark.asyncio
+    async def test_get_ohlcv_for_chart_rejects_invalid_timeframe(self):
+        """不正な timeframe は FieldValidationError を投げること."""
+        from app.exceptions.validation import FieldValidationError
+
+        with pytest.raises(FieldValidationError):
+            await self.service.get_ohlcv_for_chart(db=MagicMock(), symbol="7203.T", timeframe="2m")

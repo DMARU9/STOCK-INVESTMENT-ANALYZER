@@ -176,6 +176,74 @@ body {
 }
 
 /* ------------------------------------------------------------
+   銘柄検索: フォームと候補リスト
+   ------------------------------------------------------------ */
+.stock-search-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 720px;
+}
+
+.stock-search-form label {
+    font-size: var(--font-label-size);
+    font-weight: 600;
+}
+
+.stock-search-form input[type="search"] {
+    flex: 1 1 240px;
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--rounded);
+    background: var(--surface-raised);
+    color: var(--ink-primary);
+}
+
+.stock-search-hint {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--ink-secondary);
+    font-size: var(--font-label-size);
+}
+
+.stock-search-candidates {
+    list-style: none;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    max-width: 720px;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded);
+    background: var(--surface-raised);
+}
+
+.stock-search-candidates [data-stock-candidate] {
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.stock-search-candidates [data-stock-candidate]:last-child {
+    border-bottom: 0;
+}
+
+.stock-search-candidates a {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    color: var(--ink-link);
+    text-decoration: none;
+}
+
+.stock-search-candidates [data-stock-candidate]:hover,
+.stock-search-candidates a:focus-visible {
+    background: var(--surface-hover);
+}
+
+.stock-search-empty {
+    margin: var(--space-2) 0 0;
+    color: var(--ink-secondary);
+}
+
+/* ------------------------------------------------------------
    フォーカスリング
    ライト面: #163A57 / ナビ面: #B9D6F2 / 塗りボタン上: #FFFFFF
    2px 白オフセットを併記する。
@@ -654,7 +722,7 @@ a.btn-primary:focus-visible {
     }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 360px) {
     .screen-header {
         gap: var(--space-2);
         padding: 0 var(--space-2);
@@ -668,5 +736,275 @@ a.btn-primary:focus-visible {
     .widget-reorder-btn {
         transition: none !important;
         animation: none !important;
+    }
+}
+
+
+/* ------------------------------------------------------------
+   銘柄詳細チャート（Story 2.3）
+   高さ固定の骨格・ツールチップ・テキスト代替表。色だけで状態を
+   伝えず、360px / reduced-motion でもレイアウトが崩れないようにする。
+   ------------------------------------------------------------ */
+
+:root {
+    --chart-height: 320px;
+}
+
+.stock-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.stock-chart-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+.stock-chart-tabs [role="tab"] {
+    min-height: var(--row-height);
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded);
+    background: var(--surface-raised);
+    color: var(--ink-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--font-label-size);
+}
+
+.stock-chart-tabs [role="tab"][aria-selected="true"] {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--ink-primary);
+    font-weight: 600;
+}
+
+.stock-chart-panel {
+    position: relative;
+    height: var(--chart-height);
+    min-height: var(--chart-height);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-md);
+    background: var(--surface-raised);
+    overflow: hidden;
+}
+
+.stock-chart-skeleton {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, var(--surface-sunken), var(--surface-raised));
+    animation: none;
+    pointer-events: none;
+}
+
+.stock-chart-panel[aria-busy="false"] .stock-chart-skeleton {
+    display: none;
+}
+
+.stock-chart-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--rounded-md);
+}
+
+.stock-chart-tooltip {
+    position: absolute;
+    top: var(--space-2);
+    left: var(--space-2);
+    max-width: calc(100% - 2 * var(--space-2));
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--rounded-sm);
+    background: var(--surface-raised);
+    color: var(--ink-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-label-size);
+    line-height: 1.4;
+    pointer-events: none;
+}
+
+.stock-chart-tooltip:empty {
+    display: none;
+}
+
+.stock-chart-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    color: var(--ink-secondary);
+    font-size: var(--font-body-size);
+}
+
+.stock-chart-empty[hidden] {
+    display: none;
+}
+
+.stock-chart-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: var(--font-number-table-size);
+}
+
+.stock-chart-table caption {
+    padding-bottom: var(--space-2);
+    color: var(--ink-secondary);
+    font-family: var(--font-sans);
+    font-size: var(--font-label-size);
+    text-align: left;
+}
+
+.stock-chart-table th,
+.stock-chart-table td {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border-hairline);
+    text-align: right;
+}
+
+.stock-chart-table th:first-child,
+.stock-chart-table td:first-child {
+    text-align: left;
+}
+
+/* 360px: チャートの高さを保ち、表は下に置いて横スクロールで逃がす。 */
+@media (max-width: 360px) {
+    .stock-chart-panel {
+        height: var(--chart-height);
+        min-height: var(--chart-height);
+    }
+
+    .stock-chart-table {
+        display: block;
+        overflow-x: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stock-chart-skeleton,
+    .stock-chart-tabs [role="tab"] {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* ------------------------------------------------------------
+   Story 2.4: ファンダメンタル比較
+   数値は .num 契約（等幅・右寄せ・tabular-nums）を再利用し、
+   7指標 + 銘柄列は 360px では横スクロール可能な region で逃がす。
+   ------------------------------------------------------------ */
+.fundamentals-comparison {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.fundamentals-comparison h2 {
+    font-size: var(--font-section-size);
+    margin: 0;
+}
+
+.fundamentals-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.fundamentals-controls label {
+    font-size: var(--font-label-size);
+    color: var(--ink-secondary);
+}
+
+.fundamentals-controls input {
+    min-width: 9rem;
+    padding: var(--space-2);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded);
+}
+
+.fundamentals-hint {
+    flex: 1 1 100%;
+    min-height: 1.2em;
+    margin: 0;
+    font-size: var(--font-label-size);
+    color: var(--ink-secondary);
+}
+
+.fundamentals-symbols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fundamentals-symbols li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-full);
+    background: var(--surface-raised);
+    font-family: var(--font-mono);
+    font-size: var(--font-label-size);
+}
+
+.fundamentals-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--rounded-md);
+    background: var(--surface-raised);
+}
+
+.fundamentals-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--font-number-table-size);
+}
+
+.fundamentals-table th,
+.fundamentals-table td {
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--border-hairline);
+    white-space: nowrap;
+}
+
+.fundamentals-table thead th {
+    text-align: right;
+    font-family: var(--font-mono);
+}
+
+.fundamentals-table tbody th {
+    text-align: left;
+    color: var(--ink-secondary);
+    font-weight: 400;
+}
+
+.fundamentals-table .num {
+    text-align: right;
+}
+
+@media (max-width: 360px) {
+    .fundamentals-scroll {
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .fundamentals-table {
+        min-width: 32rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fundamentals-scroll {
+        scroll-behavior: auto !important;
     }
 }

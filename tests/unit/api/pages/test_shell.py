@@ -14,6 +14,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 CSS_PATH = PROJECT_ROOT / "app" / "static" / "css" / "app.css"
 MISSING = "—"
 
+CHART_CDN_URL = (
+    "https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/"
+    "lightweight-charts.standalone.production.js"
+)
+CHART_SRI = "sha384-qGyrXqhWsMe1Lr86L5fJi0yolgjPNWh66KdDZpqJs28GQzwhNfqrIi26VP6NJ0EP"
+
+# 共通シェル（全画面）の SRI 付きアセット。
 EXPECTED_SRI = {
     "https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css": (
         "sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
@@ -25,6 +32,9 @@ EXPECTED_SRI = {
         "sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI"
     ),
 }
+
+# チャート library は銘柄詳細（screen_scripts）のみで読み込む。
+CHART_SRI_EXPECTED = {CHART_CDN_URL: CHART_SRI}
 
 PAGES = [
     ("/", "ダッシュボード", "/"),
@@ -78,7 +88,7 @@ def test_shell_renders_with_active_nav(client: TestClient, url, title, active_hr
 
 
 def test_pinned_cdn_assets_have_sri(client: TestClient):
-    """Bootstrap 5.3.9 / htmx 2.0.11 / Alpine 3.17.5 が固定版＋SRI で読み込まれる."""
+    """共通アセット (Bootstrap / htmx / Alpine) が固定版＋SRI で読まれる."""
     doc = html.fromstring(client.get("/").text)
 
     for url, expected_hash in EXPECTED_SRI.items():
@@ -332,6 +342,31 @@ def test_dashboard_html_loads_screen_js_and_stores_no_server_settings(client: Te
     assert "jobAnnouncementActive()" in (header.get("x-bind:hidden") or "")
 
 
+def test_stocks_page_loads_stock_detail_js_after_app_js(client: TestClient):
+    """銘柄詳細ページで画面別 JS が app.js の後に読み込まれる."""
+    res = client.get("/stocks")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+    scripts = [s.get("src") for s in doc.xpath("//script[@src]")]
+    assert "/static/js/stock_detail.js" in scripts
+    assert scripts.index("/static/js/app.js") < scripts.index("/static/js/stock_detail.js")
+
+
+def test_stocks_page_wires_comparison_and_fundamentals(client: TestClient):
+    """銘柄詳細で比較 JS とファンダメンタル frag ment の配線が存在する."""
+    res = client.get("/stocks")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+    scripts = [s.get("src") for s in doc.xpath("//script[@src]")]
+    assert "/static/js/comparison.js" in scripts
+    assert scripts.index("/static/js/app.js") < scripts.index("/static/js/comparison.js")
+    fragment = doc.xpath("//*[@data-fundamentals-result]")
+    assert len(fragment) == 1
+    assert fragment[0].get("hx-get") == "/fragments/stock_detail/fundamentals"
+    assert "comparison:changed" in (fragment[0].get("hx-trigger") or "")
+    assert "comparisonSymbols" in (fragment[0].get("hx-vals") or "")
+
+
 def test_app_js_resets_busy_on_resync():
     """再取得前に aria-busy を true へ戻し、解除カウンタをリセットする。"""
     root = Path(__file__).resolve().parents[4]
@@ -345,7 +380,8 @@ def test_responsive_and_reduced_motion_css_contract():
     """360px 折返しと prefers-reduced-motion が CSS に定義されている."""
     css = CSS_PATH.read_text(encoding="utf-8")
     assert "@media (max-width: 767px)" in css
-    assert "@media (max-width: 359px)" in css
+    assert "@media (max-width: 360px)" in css
+    assert "@media (max-width: 359px)" not in css
     assert "@media (prefers-reduced-motion: reduce)" in css
     # 操作ボタンが狭い画面で折り返すこと（CSS order で並べ替えない契約と併せて確認）
     assert ".widget-controls" in css
@@ -380,3 +416,94 @@ def test_app_js_keeps_common_bootstrap_only():
         "sia:v1:dashboard:widgets",
     ]:
         assert forbidden not in js, forbidden
+
+
+def test_stock_detail_chart_structure_and_a11y(client: TestClient):
+    """8 タブ・tabpanel・canvas・キャプション表・no-data が初期 HTML に存在する."""
+    res = client.get("/stocks/7203.T")
+    assert res.status_code == 200
+    doc = html.fromstring(res.text)
+
+    tabs = doc.xpath("//*[@role='tab'][@data-chart-tab]")
+    assert [t.get("data-chart-tab") for t in tabs] == [
+        "1m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "4h",
+        "1d",
+        "1wk",
+    ]
+    assert len({t.get("id") for t in tabs}) == 8
+    assert sum(t.get("aria-selected") == "true" for t in tabs) == 1
+    assert sum(t.get("tabindex") == "0" for t in tabs) == 1
+    for tab in tabs:
+        assert tab.get("aria-controls") == "chart-panel"
+
+    panels = doc.xpath("//*[@role='tabpanel'][@data-chart-panel]")
+    assert len(panels) == 1
+    assert panels[0].get("aria-busy") == "true"
+    assert panels[0].get("aria-labelledby") == "chart-tab-1h"
+    assert panels[0].xpath("./*[contains(@class,'stock-chart-skeleton')]")
+
+    canvases = doc.xpath("//*[@data-chart-canvas]")
+    assert len(canvases) == 1
+    assert canvases[0].get("tabindex") == "0"
+    assert canvases[0].get("role") == "img"
+    assert canvases[0].get("data-chart-aria-label") is not None
+
+    table = doc.xpath("//table[@data-chart-table]")
+    assert len(table) == 1
+    assert table[0].xpath("./caption")
+    headers = [th.text_content().strip() for th in table[0].xpath(".//thead//th")]
+    assert headers == ["期間", "始値", "高値", "安値", "終値", "出来高"]
+
+    empties = doc.xpath("//*[@data-chart-empty]")
+    assert len(empties) == 1 and "hidden" in empties[0].attrib
+
+
+def test_stock_detail_chart_script_order_and_sri(client: TestClient):
+    """Lightweight Charts 5.3.0 が SRI 付きで chart.js より前に読み込まれる."""
+    res = client.get("/stocks/7203.T")
+    doc = html.fromstring(res.text)
+    scripts = [s.get("src") for s in doc.xpath("//script[@src]")]
+    assert CHART_CDN_URL in scripts
+    assert scripts.index(CHART_CDN_URL) < scripts.index("/static/js/chart.js")
+    assert "/static/js/stock_detail.js" in scripts
+
+    for url, expected_hash in CHART_SRI_EXPECTED.items():
+        nodes = doc.xpath(f"//script[@src='{url}']")
+        assert len(nodes) == 1, f"{url} が1回だけ読み込まれていない"
+        assert nodes[0].get("integrity") == expected_hash
+        assert nodes[0].get("crossorigin") == "anonymous"
+
+    # チャート library は銘柄詳細テンプレート以外の画面には読み込まない（起動コスト削減）。
+    for url in ("/", "/screener", "/backtest"):
+        other = html.fromstring(client.get(url).text)
+        assert CHART_CDN_URL not in [s.get("src") for s in other.xpath("//script[@src]")]
+
+
+def test_chart_css_fixed_height_no_shift_and_360px():
+    """固定高さ・点滅なし・360px / reduced-motion の契約が CSS にある."""
+    css = (CSS_PATH).read_text(encoding="utf-8")
+    assert "--chart-height: 320px" in css
+    assert ".stock-chart-panel" in css and "min-height: var(--chart-height)" in css
+    assert "stock-chart-skeleton" in css and "animation: none" in css
+    assert "@media (max-width: 360px)" in css
+    assert "@media (max-width: 359px)" not in css
+    assert "@media (prefers-reduced-motion: reduce)" in css
+
+
+def test_chart_vendor_branch_for_e2e(client: TestClient, monkeypatch):
+    """E2E 用フラグ時のみローカル vendor を参照し、通常は CDN + SRI を使う."""
+    normal = html.fromstring(client.get("/stocks/7203.T").text)
+    assert CHART_CDN_URL in [s.get("src") for s in normal.xpath("//script[@src]")]
+
+    monkeypatch.setenv("CHART_ASSET_SOURCE", "local")
+    local = html.fromstring(client.get("/stocks/7203.T").text)
+    srcs = [s.get("src") for s in local.xpath("//script[@src]")]
+    vendor = "/static/vendor/lightweight-charts.standalone.production.js"
+    assert vendor in srcs
+    assert CHART_CDN_URL not in srcs
+    assert srcs.index(vendor) < srcs.index("/static/js/chart.js")

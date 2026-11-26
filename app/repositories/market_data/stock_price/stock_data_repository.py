@@ -12,7 +12,7 @@ from datetime import date, datetime
 from typing import List, Optional, Union, cast
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import desc, select, text
+from sqlalchemy import desc, func, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -318,6 +318,53 @@ class StockDataRepository(BaseRepository, ABC):
 
         result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def get_by_symbol_asc(
+        self,
+        symbol: str,
+        start: Optional[Union[datetime, date]] = None,
+        end: Optional[Union[datetime, date]] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List:
+        """銘柄の時系列データを時刻昇順で取得する（チャート契約用）.
+
+        Args:
+            symbol (str): 銘柄コード
+            start (Optional[datetime|date]): 開始時刻/日付（含む）
+            end (Optional[datetime|date]): 終了時刻/日付（含む）
+            limit (int): 取得上限（既定100）
+            offset (int): オフセット
+
+        Returns:
+            List: 時刻昇順のモデルインスタンスリスト
+        """
+        query = select(self.model).where(self.model.symbol == symbol)
+
+        time_col = getattr(self.model, self.time_column)
+
+        if start is not None:
+            query = query.where(time_col >= start)
+        if end is not None:
+            query = query.where(time_col <= end)
+
+        query = query.order_by(time_col.asc()).limit(limit).offset(offset)
+
+        result = await self.session.execute(query)
+        return list(result.scalars().all())
+
+    async def count_by_symbol_for_chart(self, symbol: str) -> int:
+        """チャート契約用に銘柄の全レコード数を返す.
+
+        Args:
+            symbol (str): 銘柄コード
+
+        Returns:
+            int: ページング前の総件数
+        """
+        query = select(func.count()).select_from(self.model).where(self.model.symbol == symbol)
+        result = await self.session.execute(query)
+        return int(result.scalar_one())
 
     async def get_latest(self, symbol: str, limit: int = 1) -> List:
         """銘柄の最新データを取得する.

@@ -262,6 +262,34 @@ class TestStockDataRepository:
         repo_1d.session.execute.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_get_by_symbol_asc_is_ascending_and_limited(self, repo_1m):
+        """チャート用取得が時刻昇順で limit/offset を付けること."""
+        mock_records = [MagicMock(), MagicMock()]
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = mock_records
+        repo_1m.session.execute.return_value = mock_result
+
+        result = await repo_1m.get_by_symbol_asc(
+            "7203.T", datetime(2024, 1, 1, 9, 0), datetime(2024, 1, 2, 9, 0), limit=100, offset=5
+        )
+
+        assert result == mock_records
+        stmt = str(repo_1m.session.execute.call_args.args[0])
+        assert "ASC" in stmt.upper()
+        assert "LIMIT" in stmt.upper()
+
+    @pytest.mark.asyncio
+    async def test_count_by_symbol_for_chart(self, repo_1m):
+        """チャート用件数取得が総件数を返すこと."""
+        mock_result = MagicMock()
+        mock_result.scalar_one.return_value = 42
+        repo_1m.session.execute.return_value = mock_result
+
+        result = await repo_1m.count_by_symbol_for_chart("7203.T")
+
+        assert result == 42
+
+    @pytest.mark.asyncio
     async def test_get_latest(self, repo_1m):
         """最新データの取得."""
         # Arrange

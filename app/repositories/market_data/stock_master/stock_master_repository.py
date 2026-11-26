@@ -7,7 +7,7 @@
 import logging
 from typing import Any, List, Optional
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -186,6 +186,46 @@ class StockMasterRepository(BaseRepository[StockMaster]):
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def search_page(
+        self, query: str, *, limit: int = 100, offset: int = 0
+    ) -> tuple[List[StockMaster], int]:
+        """部分一致検索を上限付きで行い、結果と総件数を返す.
+
+        入力のワイルドカードはエスケープしてリテラル一致にする。総件数は
+        LIMIT/OFFSET の影響を受けない別クエリで求める。
+
+        Args:
+            query (str): 検索クエリ文字列
+            limit (int): 最大取得件数
+            offset (int): 取得開始位置
+
+        Returns:
+            tuple[List[StockMaster], int]: 検索結果と総件数
+        """
+        if not query:
+            return [], 0
+
+        escaped = _escape_like(query)
+        like_expr = f"%{escaped}%"
+        condition = or_(
+            self.model.stock_code.ilike(like_expr, escape="\\"),
+            self.model.stock_name.ilike(like_expr, escape="\\"),
+        )
+
+        count_result = await self.session.execute(
+            select(func.count()).select_from(self.model).where(condition)
+        )
+        total = count_result.scalar_one()
+
+        rows_result = await self.session.execute(
+            select(self.model)
+            .where(condition)
+            .order_by(self.model.stock_code.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows_result.scalars().all()), total
 
     async def get_all_with_masters_eager_load(self) -> List[StockMaster]:
         """マスターデータを eager load して全取得（N+1 回避）.

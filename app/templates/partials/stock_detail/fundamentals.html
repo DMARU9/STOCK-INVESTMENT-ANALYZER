@@ -1,0 +1,51 @@
+{# ファンダメンタル比較フラグメント。DTO のみを描画し、欠損は em dash で示す。#}
+<div class="fundamentals-fragment">
+    {% if result.items %}
+    <div class="fundamentals-scroll" role="region" tabindex="0"
+         aria-label="ファンダメンタル比較表（横スクロール可）" data-fundamentals-region>
+        <table class="fundamentals-table data-table" data-fundamentals-table>
+            <caption class="visually-hidden">追加した銘柄のファンダメンタル比較</caption>
+            <thead>
+                <tr>
+                    <th scope="col">指標</th>
+                    {% for point in result.items %}
+                    <th scope="col" data-fundamentals-column="{{ point.symbol }}">{{ point.symbol }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% set metrics = [
+                    ("eps", "EPS"), ("bps", "BPS"), ("net_sales", "売上"),
+                    ("operating_income", "営業利益"), ("net_income", "純利益"),
+                    ("roe", "ROE"), ("equity_ratio", "自己資本比率")
+                ] %}
+                {% for key, label in metrics %}
+                <tr data-fundamentals-metric="{{ key }}">
+                    <th scope="row">{{ label }}</th>
+                    {% for point in result.items %}
+                    {% set value = point[key] %}
+                    {% if value is none %}
+                    <td class="num" data-missing="true">—</td>
+                    {% else %}
+                    <td class="num">{{ "{:,.2f}".format(value) }}</td>
+                    {% endif %}
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+                <tr data-fundamentals-metric="period_end_date">
+                    <th scope="row">決算期</th>
+                    {% for point in result.items %}
+                    {% if point.period_end_date %}
+                    <td>{{ point.period_end_date }}</td>
+                    {% else %}
+                    <td data-missing="true">—</td>
+                    {% endif %}
+                    {% endfor %}
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state" role="status" data-fundamentals-empty>ファンダメンタルデータはありません。</p>
+    {% endif %}
+</div>

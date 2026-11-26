@@ -1,10 +1,19 @@
 """Unit tests for stock master API v1 endpoints."""
 
-import pytest
+from types import SimpleNamespace
 
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.dependencies.auth import get_current_active_user
+from app.api.dependencies.services import get_stock_master_service
 from app.api.v1 import stock_master as stock_master_module
 from app.exceptions.business import ServiceError
 from app.exceptions.database import RecordNotFoundError
+from app.main import app
+from app.schemas.stock_master import StockSearchCandidate, StockSearchResponse
+
+SEARCH_PATH = "/api/v1/stock-master/symbols/search"
 
 
 class FakeService:
@@ -64,6 +73,17 @@ class FakeService:
         if "reset_stock_master" in self._raise_on:
             raise RuntimeError("reset fail")
         return self._reset_result
+
+    async def search_symbols(self, query, *, limit=100, offset=0):
+        """Return a search envelope or raise if configured."""
+        if "search_symbols" in self._raise_on:
+            raise RuntimeError("search fail")
+        return StockSearchResponse(
+            items=[StockSearchCandidate(code="7203", name="トヨタ自動車")],
+            total=1,
+            limit=limit,
+            offset=offset,
+        )
 
 
 @pytest.mark.asyncio
@@ -133,6 +153,48 @@ async def test_reset_stock_master_success():
 
 
 @pytest.mark.asyncio
+async def test_search_symbols_happy_query():
+    """Verify search_symbols returns the fixed envelope via the endpoint."""
+    resp = await stock_master_module.search_stock_symbols(
+        q="7203", limit=100, offset=0, service=FakeService()
+    )
+    assert resp.model_dump() == {
+        "items": [{"code": "7203", "name": "トヨタ自動車"}],
+        "total": 1,
+        "limit": 100,
+        "offset": 0,
+        "next_cursor": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_search_symbols_over_limit_is_capped():
+    """Verify limit=1000 is clamped to 100 before reaching the service."""
+
+    class CapturingService(FakeService):
+        async def search_symbols(self, query, *, limit=100, offset=0):
+            self.seen_limit = limit
+            return await super().search_symbols(query, limit=limit, offset=offset)
+
+    service = CapturingService()
+    resp = await stock_master_module.search_stock_symbols(
+        q="7203", limit=1000, offset=5, service=service
+    )
+    assert service.seen_limit == 100
+    assert resp.limit == 100 and resp.offset == 5
+
+
+@pytest.mark.asyncio
+async def test_search_symbols_failure_raises_service_error():
+    """Verify a service exception is translated into the existing JSON envelope."""
+    service = FakeService(raise_on={"search_symbols"})
+    with pytest.raises(ServiceError) as exc:
+        await stock_master_module.search_stock_symbols(q="7203", service=service)
+    assert exc.value.status_code == 500
+    assert "Failed to search stock symbols" in exc.value.message
+
+
+@pytest.mark.asyncio
 async def test_reset_stock_master_failure_raises_500():
     """Verify reset_stock_master raises ServiceError on failure."""
     service = FakeService(raise_on={"reset_stock_master"})
@@ -140,3 +202,55 @@ async def test_reset_stock_master_failure_raises_500():
         await stock_master_module.reset_stock_master(service=service)
     assert exc.value.status_code == 500
     assert "Failed to reset stock master" in exc.value.message
+
+
+@pytest.fixture
+def auth_client(client: TestClient) -> TestClient:
+    """認証済みクライアント（v1 JSON API の認証依存を上書き）."""
+
+    async def _fake_user():
+        return SimpleNamespace(is_active=True, id=1)
+
+    app.dependency_overrides[get_current_active_user] = _fake_user
+    try:
+        yield client
+    finally:
+        app.dependency_overrides.pop(get_current_active_user, None)
+
+
+@pytest.fixture(autouse=True)
+def _clear_service_override():
+    yield
+    app.dependency_overrides.pop(get_stock_master_service, None)
+
+
+def test_search_route_contract_envelope(auth_client: TestClient):
+    """ルート registered・200・envelope の正確なフィールドを検証する."""
+    service = FakeService()
+    app.dependency_overrides[get_stock_master_service] = lambda: service
+
+    response = auth_client.get(SEARCH_PATH, params={"q": "7203", "limit": 5, "offset": 2})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [{"code": "7203", "name": "トヨタ自動車"}],
+        "total": 1,
+        "limit": 5,
+        "offset": 2,
+        "next_cursor": None,
+    }
+    # ルートが実際に登録されている（ハンドラ直接呼び出しでは検証できない）。
+    assert SEARCH_PATH in {route.path for route in app.routes}
+
+
+def test_search_route_rejects_overlong_query(auth_client: TestClient):
+    """q の max_length=100 が route レベルで効くことを検証する."""
+    response = auth_client.get(SEARCH_PATH, params={"q": "x" * 101})
+    # Validation error は共有ハンドラが 400 に正規化する。
+    assert response.status_code == 400
+
+
+def test_search_route_rejects_unauthenticated(client: TestClient):
+    """認証なしでは 401 になることを検証する（JSON API の認証必須契約）."""
+    response = client.get(SEARCH_PATH, params={"q": "7203"})
+    assert response.status_code == 401

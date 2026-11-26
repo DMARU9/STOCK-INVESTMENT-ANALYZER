@@ -325,3 +325,23 @@ async def test_screening_service_uses_fk_sector_17_reference():
     assert stock.sector_17 is not None
     assert stock.sector_17.code == "12"
     assert stock.sector_17.name == "自動車"
+
+
+@pytest.mark.asyncio
+async def test_search_symbols_maps_rows_to_candidate_dtos():
+    """search_symbols が code/name を正しく DTO へ写し、paging 値を保持する."""
+    repo = MagicMock()
+    first, second = Mock(stock_code="7203", stock_name="トヨタ自動車"), Mock(
+        stock_code="6758", stock_name="ソニーグループ"
+    )
+    repo.search_page = AsyncMock(return_value=([first, second], 12))
+
+    svc = StockMasterService(repo=repo, fetcher=None)
+    result = await svc.search_symbols("トヨタ", limit=50, offset=10)
+
+    repo.search_page.assert_awaited_once_with("トヨタ", limit=50, offset=10)
+    assert [(item.code, item.name) for item in result.items] == [
+        ("7203", "トヨタ自動車"),
+        ("6758", "ソニーグループ"),
+    ]
+    assert (result.total, result.limit, result.offset) == (12, 50, 10)

@@ -256,3 +256,68 @@ async def test_stock_master_get_all_active_symbols():
 
     # Assert
     assert result == ["7203", "9202", "6758"]
+
+
+# ============================================================================
+# StockMasterRepository.search_page() Tests (Story 2.1)
+# ============================================================================
+
+
+def _search_session(count: int, rows: list):
+    """count / rows を順に返すモックセッションを組み立てる."""
+    count_result = MagicMock()
+    count_result.scalar_one = MagicMock(return_value=count)
+    rows_result = MagicMock()
+    rows_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=rows)))
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[count_result, rows_result])
+    return session
+
+
+@pytest.mark.asyncio
+async def test_search_page_returns_rows_and_total():
+    """部分一致検索が上限付き結果と総件数を返すことを検証する."""
+    stock = StockMaster()
+    stock.stock_code, stock.stock_name = "7203", "トヨタ自動車"
+    session = _search_session(3, [stock])
+
+    rows, total = await StockMasterRepository(session=session).search_page(
+        "7203", limit=100, offset=0
+    )
+
+    assert rows == [stock] and total == 3
+    assert session.execute.await_count == 2
+    count_stmt, rows_stmt = [call.args[0] for call in session.execute.await_args_list]
+    assert count_stmt.whereclause is not None
+    assert rows_stmt._limit_clause.value == 100
+    assert rows_stmt._offset_clause.value == 0
+    # 候補は銘柄コード昇順で返す（順序を外すとこのテストが失敗する）。
+    rows_compiled = str(rows_stmt.compile(compile_kwargs={"literal_binds": True}))
+    assert "ORDER BY stock_master.stock_code ASC" in rows_compiled
+
+
+@pytest.mark.asyncio
+async def test_search_page_escapes_wildcards_as_literals():
+    """`%` / `_` をリテラルとして扱い、全件一致にしないことを検証する."""
+    session = _search_session(0, [])
+
+    rows, total = await StockMasterRepository(session=session).search_page("%")
+
+    assert rows == [] and total == 0
+    count_stmt, rows_stmt = [call.args[0] for call in session.execute.await_args_list]
+    count_compiled = str(count_stmt.compile(compile_kwargs={"literal_binds": True}))
+    rows_compiled = str(rows_stmt.compile(compile_kwargs={"literal_binds": True}))
+    for compiled in (count_compiled, rows_compiled):
+        assert "\\%" in compiled  # 入力の % はエスケープされてリテラル扱い
+        assert "ESCAPE '\\'" in compiled
+
+
+@pytest.mark.asyncio
+async def test_search_page_empty_query_skips_sql():
+    """空クエリでは SQL を発行せず空結果を返すことを検証する."""
+    session = AsyncMock()
+
+    rows, total = await StockMasterRepository(session=session).search_page("")
+
+    assert rows == [] and total == 0
+    session.execute.assert_not_awaited()

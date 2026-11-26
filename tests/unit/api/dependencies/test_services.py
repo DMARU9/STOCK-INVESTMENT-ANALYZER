@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies.services import (
+    get_fundamental_view_service,
     get_screening_service,
     get_stock_master_repository,
     get_stock_master_service,
@@ -78,6 +79,22 @@ class TestGetStockMasterService:
         assert service2.repo == repo2
         assert service1.repo.session == mock_session1
         assert service2.repo.session == mock_session2
+
+
+class TestGetFundamentalViewService:
+    """Verify get_fundamental_view_service repository wiring."""
+
+    def test_get_fundamental_view_service_wires_five_repositories(self, mock_db_session):
+        """Verify the production DI provider passes the session to every repository."""
+        service = get_fundamental_view_service(db=mock_db_session)
+        for repo in (
+            service._balance_repo,
+            service._pl_repo,
+            service._metrics_repo,
+            service._document_repo,
+            service._mapping_repo,
+        ):
+            assert repo.session == mock_db_session
 
 
 class TestGetScreeningService:

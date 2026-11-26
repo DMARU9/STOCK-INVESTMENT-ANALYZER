@@ -1,0 +1,15 @@
+{# 検索結果フラグメント。候補 DTO のみを描画し、ORM は渡さない。 #}
+<div class="stock-search-results" data-stock-search-results>
+    {% if result.items %}
+    <ul class="stock-search-candidates" role="listbox" aria-label="銘柄検索候補"
+        data-stock-candidates>
+        {% for item in result.items %}
+        <li role="option" aria-selected="false" tabindex="-1" data-stock-candidate data-code="{{ item.code }}">
+            <a href="/stocks/{{ item.code }}">{{ item.code }} {{ item.name }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="stock-search-empty" role="status">該当なし。銘柄コードまたは名前を確認してください。</p>
+    {% endif %}
+</div>

@@ -3,6 +3,99 @@
 {% block title %}{{ page_title or '銘柄詳細' }}{% endblock %}
 
 {% block content %}
-{# スケルトンのみ。データウィジェットは後続 Story で実装する。 #}
-<section class="screen-placeholder" aria-label="{{ page_title or '銘柄詳細' }}"></section>
+<section class="stock-search" aria-labelledby="stock-search-title">
+    <h2 id="stock-search-title" class="visually-hidden">銘柄検索</h2>
+    <form class="stock-search-form" method="get" action="/stocks"
+          hx-get="/fragments/stock_detail/search" hx-target="#stock-search-results"
+          hx-swap="innerHTML" hx-trigger="submit"
+          data-stock-search-form>
+        <label for="stock-search-q">銘柄コードまたは名前</label>
+        <input id="stock-search-q" name="q" type="search" autocomplete="off"
+               placeholder="銘柄コードまたは名前" data-stock-search-input>
+        <button type="submit">検索</button>
+        <p class="stock-search-hint">部分一致。候補を ArrowDown で選択し Enter で詳細へ。</p>
+    </form>
+    <div id="stock-search-results" aria-live="polite" aria-busy="false"
+         hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+         data-stock-search-results-container></div>
+</section>
+<section class="stock-chart" data-chart data-symbol="{{ symbol or '' }}"
+         aria-labelledby="stock-chart-title">
+    <h2 id="stock-chart-title" class="visually-hidden">価格チャート</h2>
+    <div class="stock-chart-tabs" role="tablist" aria-label="時間足">
+        {% for tf in chart_timeframes %}
+        <button type="button" role="tab" id="chart-tab-{{ tf }}"
+                aria-controls="chart-panel" aria-selected="{{ 'true' if loop.first else 'false' }}"
+                tabindex="{{ 0 if loop.first else -1 }}" data-chart-tab="{{ tf }}">{{ tf }}</button>
+        {% endfor %}
+    </div>
+    <div id="chart-panel" class="stock-chart-panel" role="tabpanel"
+         aria-labelledby="chart-tab-1h" data-chart-panel aria-busy="true">
+        <div class="stock-chart-skeleton" aria-hidden="true"></div>
+        <div class="stock-chart-canvas" tabindex="0" role="img"
+             aria-label="価格チャート" data-chart-canvas
+             data-chart-aria-label></div>
+        <div class="stock-chart-tooltip" role="status" aria-live="polite"
+             data-chart-tooltip></div>
+        <p class="stock-chart-empty" role="status" hidden data-chart-empty></p>
+    </div>
+    <table class="stock-chart-table" data-chart-table>
+        <caption>価格データ（期間・始値・高値・安値・終値・出来高）</caption>
+        <thead>
+            <tr><th scope="col">期間</th><th scope="col">始値</th><th scope="col">高値</th>
+                <th scope="col">安値</th><th scope="col">終値</th><th scope="col">出来高</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</section>
+<section class="fundamentals-comparison" data-fundamentals
+         aria-labelledby="fundamentals-title"
+         x-data="comparisonApp()">
+    <h2 id="fundamentals-title">ファンダメンタル比較</h2>
+    <div class="fundamentals-controls">
+        <label for="fundamentals-symbol">銘柄コード</label>
+        <input id="fundamentals-symbol" type="text" autocomplete="off"
+               placeholder="例: 7203.T" data-fundamentals-input
+               x-model="draft" @keydown.enter.prevent="add()">
+        <button type="button" data-fundamentals-add @click="add()"
+                x-bind:disabled="!canAdd">追加</button>
+        <p class="fundamentals-hint" role="status" aria-live="polite"
+           x-text="status" data-fundamentals-status></p>
+    </div>
+    <ul class="fundamentals-symbols" role="list" data-fundamentals-symbols>
+        <template x-for="(symbol, index) in symbols" :key="symbol">
+            <li tabindex="0" data-fundamentals-item
+                x-bind:aria-label="symbol + '（Space で並び替え、Delete または Escape で除去）'"
+                @keydown="onKeydown(index, $event)">
+                <span x-text="symbol"></span>
+                <button type="button" data-fundamentals-remove
+                        @click="remove(index)"
+                        x-bind:aria-label="symbol + ' を比較から除去'">除去</button>
+            </li>
+        </template>
+    </ul>
+    <div id="fundamentals-result" class="fundamentals-result" aria-busy="false"
+         aria-live="polite" data-fundamentals-result
+         hx-get="/fragments/stock_detail/fundamentals"
+         hx-target="this" hx-swap="innerHTML"
+         hx-vals="js:{symbols: window.comparisonSymbols ? window.comparisonSymbols() : ''}"
+         hx-trigger="load, comparison:changed from:body"
+         hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }">
+    </div>
+</section>
+{% endblock %}
+
+{% block screen_scripts %}
+{# チャートライブラリはバージョン固定 + SRI。E2E はローカル vendor へ切替。
+   全画面ではなく銘柄詳細でのみ読み込む（約199KB）。 #}
+{% if testing %}
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+{% else %}
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"
+        integrity="sha384-qGyrXqhWsMe1Lr86L5fJi0yolgjPNWh66KdDZpqJs28GQzwhNfqrIi26VP6NJ0EP"
+        crossorigin="anonymous"></script>
+{% endif %}
+<script src="/static/js/stock_detail.js"></script>
+<script src="/static/js/comparison.js"></script>
+<script src="/static/js/chart.js"></script>
 {% endblock %}

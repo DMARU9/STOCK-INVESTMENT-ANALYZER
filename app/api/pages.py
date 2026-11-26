@@ -10,9 +10,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.services.portfolio import DashboardFreshnessStore, get_dashboard_freshness
-from app.templates_config import templates
+from app.templates_config import is_testing, templates
 
 router = APIRouter(tags=["pages"])
+
+# app/static/js/chart.js::TIMEFRAMES と同じ 8 タイムフレーム。
+CHART_TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk"]
 
 
 def _shell_context(active_nav: str, page_title: str, freshness: dict | None = None) -> dict:
@@ -22,6 +25,9 @@ def _shell_context(active_nav: str, page_title: str, freshness: dict | None = No
         # 他画面はダッシュボード由来の鮮度を持たないため、時刻を出さない。
         "freshness": freshness or {"time": None, "failed": False, "has_data": False},
         "page_title": page_title,
+        "chart_timeframes": CHART_TIMEFRAMES,
+        "symbol": "",
+        "testing": is_testing(),
     }
 
 
@@ -31,11 +37,12 @@ def _render(
     active_nav: str,
     page_title: str = "",
     freshness: dict | None = None,
+    **extra: object,
 ) -> HTMLResponse:
     """共通シェルテンプレートを描画する."""
-    return templates.TemplateResponse(
-        request, name, _shell_context(active_nav, page_title, freshness)
-    )
+    context = _shell_context(active_nav, page_title, freshness)
+    context.update(extra)
+    return templates.TemplateResponse(request, name, context)
 
 
 def _freshness(store: DashboardFreshnessStore) -> dict:
@@ -67,7 +74,7 @@ async def stocks_page(request: Request) -> HTMLResponse:
 @router.get("/stocks/{code}", response_class=HTMLResponse)
 async def stock_detail_page(request: Request, code: str) -> HTMLResponse:
     """個別銘柄詳細のスケルトンを表示する."""
-    return _render(request, "stock_detail.html", "stocks")
+    return _render(request, "stock_detail.html", "stocks", symbol=code)
 
 
 @router.get("/screener", response_class=HTMLResponse)

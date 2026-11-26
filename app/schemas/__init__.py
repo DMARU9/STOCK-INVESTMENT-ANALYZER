@@ -14,12 +14,25 @@ from app.schemas.accounts import (  # noqa: F401
     PasswordChangeRequest,
     TokenResponse,
 )
+from app.schemas.chart import (  # noqa: F401
+    DAILY_TIMEFRAMES,
+    INTRADAY_TIMEFRAMES,
+    MAX_CHART_LIMIT,
+    OHLCVPoint,
+    OHLCVResponse,
+)
 from app.schemas.core.base import (
     BaseRequestSchema,
     BaseResponseSchema,
     BaseSchema,
     PaginationRequestSchema,
     PaginationResponseSchema,
+)
+from app.schemas.fundamentals import (  # noqa: F401
+    MAX_FUNDAMENTALS_LIMIT,
+    CompareRequest,
+    FundamentalComparison,
+    FundamentalPoint,
 )
 
 # backward-compat: expose module names that tests (and older imports) may reference
@@ -61,6 +74,11 @@ __all__ = [
     "BaseSchema",
     "BaseRequestSchema",
     "BaseResponseSchema",
+    "OHLCVPoint",
+    "OHLCVResponse",
+    "MAX_CHART_LIMIT",
+    "DAILY_TIMEFRAMES",
+    "INTRADAY_TIMEFRAMES",
     "PaginationRequestSchema",
     "PaginationResponseSchema",
     "HealthResponse",
@@ -99,5 +117,15 @@ __all__.extend(
         "edinet_cash_flow_statement",
         "edinet_profit_and_loss",
         "edinet_stock_dividend",
+    ]
+)
+
+# fundamentals schemas
+__all__.extend(
+    [
+        "MAX_FUNDAMENTALS_LIMIT",
+        "CompareRequest",
+        "FundamentalComparison",
+        "FundamentalPoint",
     ]
 )
