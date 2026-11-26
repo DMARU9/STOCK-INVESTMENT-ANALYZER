@@ -19,7 +19,11 @@ from app.models.market_data.stock_master.stock_master import StockMaster
 from app.exceptions.validation import FieldValidationError
 from app.models.screening import ScreeningResult
 from app.repositories.core.base import BaseRepository
-from app.schemas.screening import MAX_PAGE_SIZE, ScreeningCondition
+from app.schemas.screening import (
+    MAX_PAGE_SIZE,
+    ScreeningCondition,
+    normalize_sort,
+)
 from app.utils.validation import validate_pagination
 
 logger = logging.getLogger(__name__)
@@ -278,26 +282,31 @@ class ScreeningResultRepository(BaseRepository[ScreeningResult]):
         *,
         limit: int = MAX_PAGE_SIZE,
         offset: int = 0,
+        sort_by: object = None,
+        sort_dir: object = None,
     ) -> tuple[List[Dict[str, Any]], int]:
         """指定条件で SQL 側絞り込みを行い ``(rows, total)`` を返す.
 
         ``total`` はページング前の全件数（暗黙の 100 件切り詰めなし）。
         取得行は DTO 化可能な辞書の列表現で返し、ORM を直接返さない。
+        Story 3.2: ORDER BY はホワイトリストのカラム／方向のみを SQL へ渡し、
+        タイブレーカー（symbol ASC / period_end_date DESC）で安定ページングする。
         """
         validate_pagination(offset, limit)
         if limit > MAX_PAGE_SIZE:
             raise FieldValidationError(message=f"limit must be <= {MAX_PAGE_SIZE}")
+        sort_key, direction = normalize_sort(sort_by, sort_dir)
         base = self._build_screen_query(condition).subquery("screening_page")
         total_stmt = select(func.count()).select_from(base)
         total_result = await self.session.execute(total_stmt)
         total = int(total_result.scalar_one() or 0)
 
-        rows_stmt = (
-            select(base)
-            .order_by(base.c.symbol.asc(), base.c.period_end_date.desc())
-            .limit(limit)
-            .offset(offset)
-        )
+        order_by = [base.c[sort_key].desc() if direction == "desc" else base.c[sort_key].asc()]
+        if sort_key != "symbol":
+            order_by.append(base.c.symbol.asc())
+        if sort_key != "period_end_date":
+            order_by.append(base.c.period_end_date.desc())
+        rows_stmt = select(base).order_by(*order_by).limit(limit).offset(offset)
         rows_result = await self.session.execute(rows_stmt)
         rows = [dict(row._mapping) for row in rows_result.all()]
         return rows, total

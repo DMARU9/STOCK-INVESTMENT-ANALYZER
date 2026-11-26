@@ -16,6 +16,23 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 MAX_PAGE_SIZE = 100
 
+# Story 3.2: ソートはホワイトリストのカラムのみを SQL へ渡す。
+SORT_KEYS = ("symbol", "period_end_date", "price", "per", "pbr", "roe")
+DEFAULT_SORT_KEY = "symbol"
+DEFAULT_SORT_DIR = "asc"
+
+
+def normalize_sort(sort_by: object, sort_dir: object) -> tuple[str, str]:
+    """ソートキー／方向を検証し、(key, direction) を返す.
+
+    ホワイトリスト外のキーはペアごと既定（symbol / asc）へフォールバックする。
+    方向は `desc` のみ受け付け、それ以外は `asc` とする（500 にしない）。
+    """
+    if sort_by not in SORT_KEYS:
+        return DEFAULT_SORT_KEY, DEFAULT_SORT_DIR
+    direction = "desc" if sort_dir == "desc" else "asc"
+    return str(sort_by), direction
+
 
 def _finite_float(value: object) -> Optional[float]:
     """有限の float へ変換する。不正値・NaN / Infinity は None を返す。"""
@@ -146,8 +163,12 @@ class ScreeningRunResponse(BaseModel):
 
 
 __all__ = [
+    "DEFAULT_SORT_DIR",
+    "DEFAULT_SORT_KEY",
     "MAX_PAGE_SIZE",
+    "SORT_KEYS",
     "ScreeningCondition",
     "ScreeningResultItem",
     "ScreeningRunResponse",
+    "normalize_sort",
 ]

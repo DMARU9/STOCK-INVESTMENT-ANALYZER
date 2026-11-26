@@ -3,6 +3,12 @@
 {% block title %}{{ page_title or '銘柄詳細' }}{% endblock %}
 
 {% block content %}
+{# Story 3.2: スクリーニング行から遷移した場合は条件を保持して戻れるようにする。 #}
+{% if return_query %}
+<p class="stock-detail-return">
+    <a href="/screener?{{ return_query }}" data-stock-detail-return>← スクリーニング結果へ戻る</a>
+</p>
+{% endif %}
 <section class="stock-search" aria-labelledby="stock-search-title">
     <h2 id="stock-search-title" class="visually-hidden">銘柄検索</h2>
     <form class="stock-search-form" method="get" action="/stocks"

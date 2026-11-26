@@ -68,13 +68,33 @@ async def dashboard_page(
 @router.get("/stocks", response_class=HTMLResponse)
 async def stocks_page(request: Request) -> HTMLResponse:
     """銘柄詳細（ナビ用・コードなし）のスケルトンを表示する."""
-    return _render(request, "stock_detail.html", "stocks", page_title="銘柄詳細")
+    return _render(
+        request,
+        "stock_detail.html",
+        "stocks",
+        page_title="銘柄詳細",
+        # /stocks?q=... は銘柄検索フォームの GET 先。スクリーニング戻り導線ではない。
+        return_query="",
+    )
 
 
 @router.get("/stocks/{code}", response_class=HTMLResponse)
 async def stock_detail_page(request: Request, code: str) -> HTMLResponse:
-    """個別銘柄詳細のスケルトンを表示する."""
-    return _render(request, "stock_detail.html", "stocks", symbol=code)
+    """個別銘柄詳細のスケルトンを表示する.
+
+    ``?q=...`` が付く場合はスクリーニング一覧からの遷移とみなし、
+    同じ条件で戻る導線を描画する（Story 3.2）。キーワード検索の ``q`` と
+    衝突しないよう、``key=value`` 形式の条件文字列のみを戻り導線とみなす。
+    """
+    q = request.query_params.get("q", "")
+    return_query = q if "=" in q and "&" in q else ""
+    return _render(
+        request,
+        "stock_detail.html",
+        "stocks",
+        symbol=code,
+        return_query=return_query,
+    )
 
 
 @router.get("/screener", response_class=HTMLResponse)

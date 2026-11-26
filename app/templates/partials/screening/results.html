@@ -1,13 +1,16 @@
-{# スクリーニング結果フラグメント（Story 3.1）。
+{# スクリーニング結果フラグメント（Story 3.2）。
    Service が返す DTO のみを描画する。数値欠損は data-missing="true" と em dash。
-   件数は envelope.total（ページング前の全件数）を表示する。 #}
+   件数は envelope.total（ページング前の全件数）を表示する。
+   ソート見出しはサーバ描画の実 aria-sort + ▲/▼、行は詳細へのリンク。 #}
 <div class="screening-results" data-screening-results
-     data-total="{{ result.total }}" data-offset="{{ result.offset }}" data-limit="{{ result.limit }}">
+     data-total="{{ result.total }}" data-offset="{{ result.offset }}" data-limit="{{ result.limit }}"
+     data-sort-key="{{ sort_key }}" data-sort-dir="{{ sort_dir }}">
     <div class="screening-results__header">
-        <p class="screening-results__count num" data-screening-count role="status" aria-live="polite" tabindex="-1">
+        <p class="screening-results__count num" data-screening-count tabindex="-1">
             {{ result.total }} 件
             {%- if result.total > 0 %}（{{ result.offset + 1 }}–{{ result.offset + result.items|length }} 件目）{% endif -%}
         </p>
+        <p class="visually-hidden" data-screening-announcement role="status" aria-live="polite"></p>
         <button type="button" class="btn btn-sm btn-outline-secondary"
                 data-screening-edit-conditions>条件を変更</button>
     </div>
@@ -20,42 +23,44 @@
         </ul>
     {% endif %}
 
+    {% macro sort_header(key, label, aria_label) %}
+    {% if sort_key == key %}
+        {% set effective_sort = 'descending' if sort_dir == 'desc' else 'ascending' %}
+        {% set arrow = ' ▼' if sort_dir == 'desc' else ' ▲' %}
+    {% else %}
+        {% set effective_sort = 'none' %}
+        {% set arrow = '' %}
+    {% endif %}
+    <th scope="col" aria-sort="{{ effective_sort }}">
+        <button type="button" class="screening-sort" data-sort-key="{{ key }}"
+                data-sort-label="{{ label }}"
+                aria-label="{{ aria_label }}{{ arrow }}">{{ label }}{{ arrow }}</button>
+    </th>
+    {% endmacro %}
+
     {% if result.items %}
         <table class="screening-table data-table">
             <caption class="visually-hidden">スクリーニング結果</caption>
             <thead>
                 <tr>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="symbol"
-                                aria-sort="none" aria-label="銘柄コードで並び替え">銘柄コード</button>
-                    </th>
+                    {{ sort_header('symbol', '銘柄コード', '銘柄コードで並び替え') }}
                     <th scope="col">銘柄名</th>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="period_end_date"
-                                aria-sort="none" aria-label="決算期で並び替え">決算期</button>
-                    </th>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="price"
-                                aria-sort="none" aria-label="価格で並び替え">価格</button>
-                    </th>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="per"
-                                aria-sort="none" aria-label="PER で並び替え">PER</button>
-                    </th>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="pbr"
-                                aria-sort="none" aria-label="PBR で並び替え">PBR</button>
-                    </th>
-                    <th scope="col">
-                        <button type="button" class="screening-sort" data-sort-key="roe"
-                                aria-sort="none" aria-label="ROE で並び替え">ROE</button>
-                    </th>
+                    {{ sort_header('period_end_date', '決算期', '決算期で並び替え') }}
+                    {{ sort_header('price', '価格', '価格で並び替え') }}
+                    {{ sort_header('per', 'PER', 'PER で並び替え') }}
+                    {{ sort_header('pbr', 'PBR', 'PBR で並び替え') }}
+                    {{ sort_header('roe', 'ROE', 'ROE で並び替え') }}
                 </tr>
             </thead>
             <tbody>
                 {% for item in result.items %}
-                    <tr>
-                        <th scope="row">{{ item.symbol }}</th>
+                    <tr data-screening-row tabindex="0" data-symbol="{{ item.symbol }}"
+                        aria-label="{{ item.symbol }} の詳細を開く">
+                        <th scope="row">
+                            <a href="/stocks/{{ item.symbol }}?q={{ screening_query | urlencode }}"
+                               data-screening-row-link
+                               {% if item.name %}aria-label="{{ item.name }}（{{ item.symbol }}）の詳細"{% endif %}>{{ item.symbol }}</a>
+                        </th>
                         <td>{% if item.name %}{{ item.name }}{% else %}<span data-missing="true">—</span>{% endif %}</td>
                         <td class="num">{% if item.period_end_date %}{{ item.period_end_date }}{% else %}<span data-missing="true">—</span>{% endif %}</td>
                         <td class="num" {% if item.price is none %}data-missing="true"{% endif %}>{% if item.price is none %}—{% else %}{{ "{:,.2f}".format(item.price) }}{% endif %}</td>

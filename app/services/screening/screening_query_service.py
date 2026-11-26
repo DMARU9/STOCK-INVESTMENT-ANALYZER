@@ -15,6 +15,7 @@ from app.schemas.screening import (
     ScreeningCondition,
     ScreeningResultItem,
     ScreeningRunResponse,
+    normalize_sort,
 )
 
 
@@ -65,11 +66,19 @@ class ScreeningQueryService:
         *,
         limit: int = MAX_PAGE_SIZE,
         offset: int = 0,
+        sort_by: object = None,
+        sort_dir: object = None,
     ) -> ScreeningRunResponse:
-        """条件に一致する銘柄をページングして envelope で返す."""
+        """条件に一致する銘柄をページングして envelope で返す.
+
+        Story 3.2: sort をホワイトリストで検証して Repository へ転送する。
+        """
+        sort_key, direction = normalize_sort(sort_by, sort_dir)
         rows: List[Dict[str, Any]]
         total: int
-        rows, total = await self._repository.run_page(condition, limit=limit, offset=offset)
+        rows, total = await self._repository.run_page(
+            condition, limit=limit, offset=offset, sort_by=sort_key, sort_dir=direction
+        )
         next_offset = offset + len(rows)
         next_cursor = str(next_offset) if next_offset < total else None
         return ScreeningRunResponse(

@@ -26,6 +26,8 @@ from app.models.market_data.edinet.edinet_profit_and_loss import EdinetProfitAnd
 from app.models.market_data.edinet.edinet_stock_dividend import EdinetStockDividend
 from app.repositories.screening import ScreeningResultRepository
 from app.schemas.screening import (
+    DEFAULT_SORT_DIR,
+    DEFAULT_SORT_KEY,
     MAX_PAGE_SIZE,
     ScreeningCondition,
     ScreeningRunResponse,
@@ -212,15 +214,20 @@ async def filter_screening(
     condition: ScreeningCondition,
     limit: int = Query(default=MAX_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     offset: int = Query(default=0, ge=0),
+    sort_by: str = Query(default=DEFAULT_SORT_KEY),
+    sort_dir: str = Query(default=DEFAULT_SORT_DIR),
     current_user=Depends(get_current_active_user),
     query_service: ScreeningQueryService = Depends(get_screening_query_service),
 ) -> ScreeningRunResponse:
-    """Story 3.1: 条件・ページングを SQL 側で適用した一覧 envelope を返す.
+    """Story 3.2: 条件・ページング・ソートを SQL 側で適用した一覧を返す.
 
-    ``limit`` は必須、上限 100。``offset`` 方式固定で暗黙の 100 件切り詰めは
-    行わない。JWT 必須。
+    ``sort_by`` / ``sort_dir`` はオプショナルで既定値あり。不正値は Service の
+    ホワイトリストで既定（symbol / asc）へフォールバックし 500 にしない。
+    JWT 必須。
     """
-    return await query_service.run(condition, limit=limit, offset=offset)
+    return await query_service.run(
+        condition, limit=limit, offset=offset, sort_by=sort_by, sort_dir=sort_dir
+    )
 
 
 @router.post("/run", response_model=dict)

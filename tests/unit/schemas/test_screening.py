@@ -6,9 +6,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.screening import (
+    SORT_KEYS,
     ScreeningCondition,
     ScreeningResultItem,
     ScreeningRunResponse,
+    normalize_sort,
 )
 
 
@@ -73,3 +75,13 @@ def test_describe_lists_all_active_conditions():
     labels = ScreeningCondition(roe_min=8, period_from="2024-01-01").describe()
     assert any("ROE" in label for label in labels)
     assert any("期間" in label for label in labels)
+
+
+def test_normalize_sort_whitelists_keys_and_directions():
+    """既知キーは thru、未知キー/方向は既定 (symbol/asc) へフォールバック。"""
+    for key in SORT_KEYS:
+        assert normalize_sort(key, "desc") == (key, "desc")
+        assert normalize_sort(key, "asc") == (key, "asc")
+    assert normalize_sort("roe", "sideways") == ("roe", "asc")
+    assert normalize_sort("drop_table", "desc") == ("symbol", "asc")
+    assert normalize_sort(None, None) == ("symbol", "asc")

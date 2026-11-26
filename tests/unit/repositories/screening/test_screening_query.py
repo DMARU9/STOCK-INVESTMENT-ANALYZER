@@ -100,3 +100,28 @@ async def test_run_page_rejects_invalid_pagination(repo, limit, offset):
     """limit 上限 100 / offset 負数は拒否する。"""
     with pytest.raises(FieldValidationError):
         await repo.run_page(ScreeningCondition(), limit=limit, offset=offset)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sort_by,sort_dir,expected",
+    [
+        ("roe", "desc", "ORDER BY screening_page.roe DESC"),
+        ("pbr", "asc", "ORDER BY screening_page.pbr ASC"),
+        (
+            "drop_table",
+            "sideways",
+            "ORDER BY screening_page.symbol ASC, screening_page.period_end_date DESC",
+        ),
+    ],
+)
+async def test_run_page_order_by_is_whitelisted(repo, sort_by, sort_dir, expected):
+    """ORDER BY はホワイトリストのカラム／方向のみ（SQL 埋め込みなし）。"""
+    repo.session.execute = AsyncMock(side_effect=[_FakeResult(scalar=0), _FakeResult(rows=[])])
+    await repo.run_page(
+        ScreeningCondition(), limit=10, offset=0, sort_by=sort_by, sort_dir=sort_dir
+    )
+    rows_sql = str(repo.session.execute.await_args_list[1].args[0])
+    assert expected in rows_sql
+    assert "screening_page.period_end_date DESC" in rows_sql
+    assert "drop_table" not in rows_sql.lower()

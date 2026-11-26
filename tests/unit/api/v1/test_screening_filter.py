@@ -18,8 +18,8 @@ class _FakeQueryService:
         self.result = result or ScreeningRunResponse()
         self.seen = None
 
-    async def run(self, condition, *, limit=100, offset=0):
-        self.seen = (condition, limit, offset)
+    async def run(self, condition, *, limit=100, offset=0, sort_by=None, sort_dir=None):
+        self.seen = (condition, limit, offset, sort_by, sort_dir)
         return self.result
 
 
@@ -79,9 +79,30 @@ def test_filter_endpoint_returns_envelope_without_orm(auth_client: TestClient):
     assert body["total"] == 1
     assert body["items"][0]["per"] is None
     assert body["items"][0]["symbol"] == "7203"
-    condition, limit, offset = service.seen
+    condition, limit, offset, sort_by, sort_dir = service.seen
     assert limit == 10 and offset == 0
     assert condition.per_min == 10
+    assert (sort_by, sort_dir) == ("symbol", "asc")
+
+
+def test_filter_endpoint_forwards_and_normalizes_sort(auth_client: TestClient):
+    """sort クエリが Service へ届き、不正値は既定へフォールバックする。"""
+    service = _use_service(_FakeQueryService(ScreeningRunResponse()))
+    res = auth_client.post(
+        "/api/v1/screening/filter",
+        params={"sort_by": "pbr", "sort_dir": "desc", "offset": 0},
+        json={},
+    )
+    assert res.status_code == 200, res.text
+    assert service.seen[3:5] == ("pbr", "desc")
+
+    auth_client.post(
+        "/api/v1/screening/filter",
+        params={"sort_by": "drop_table", "sort_dir": "sideways"},
+        json={},
+    )
+    # API は生値を Service へ渡し、正規化は Service が担う（Fake は素通し）。
+    assert service.seen[3:5] == ("drop_table", "sideways")
 
 
 def test_filter_endpoint_rejects_unknown_and_bad_ranges(auth_client: TestClient):
@@ -125,7 +146,8 @@ def test_envelope_reports_total_beyond_page_and_next_cursor(auth_client: TestCli
     assert body["total"] == 150
     assert len(body["items"]) == 100
     assert body["next_cursor"] == "100"
-    assert service.seen[1:] == (100, 0)
+    assert service.seen[1:3] == (100, 0)
+    assert service.seen[3:5] == ("symbol", "asc")
 
 
 def test_filter_requires_auth(client: TestClient):

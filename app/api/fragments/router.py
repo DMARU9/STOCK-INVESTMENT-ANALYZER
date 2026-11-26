@@ -9,6 +9,7 @@ Story 1.2 ではエラー契約の確立が目的のため、成功時はダミ�
 
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -26,6 +27,13 @@ from app.api.dependencies.services import (
 )
 from app.exceptions.base import AppException
 from app.exceptions.handlers import _get_or_create_request_id, _render_fragment_error
+from app.schemas.screening import (
+    DEFAULT_SORT_DIR,
+    DEFAULT_SORT_KEY,
+    MAX_PAGE_SIZE,
+    ScreeningCondition,
+    normalize_sort,
+)
 from app.services.data_synchronization.market_data.stock_master import StockMasterService
 from app.services.data_synchronization.views.latest_stocks.refresh import (
     LatestStocksRefreshService,
@@ -35,7 +43,6 @@ from app.services.portfolio import (
     PortfolioValuationService,
     get_dashboard_freshness,
 )
-from app.schemas.screening import MAX_PAGE_SIZE, ScreeningCondition
 from app.services.query.fundamental_view_service import FundamentalViewService
 from app.services.screening.screening_query_service import ScreeningQueryService
 from app.templates_config import templates
@@ -341,14 +348,18 @@ async def screening_results(
     period_to: Optional[str] = None,
     limit: int = MAX_PAGE_SIZE,
     offset: int = 0,
+    sort_by: str = DEFAULT_SORT_KEY,
+    sort_dir: str = DEFAULT_SORT_DIR,
     service: ScreeningQueryService = Depends(get_screening_query_service),
 ) -> HTMLResponse:
-    """スクリーニング結果テーブルを ``text/html`` で描画する（Story 3.1）.
+    """スクリーニング結果テーブルを ``text/html`` で描画する（Story 3.2）.
 
     条件は DTO を経由して Repository の SQL 式で適用され、結果件数は
-    envelope の ``total`` を表示する。失敗は共有ハンドラへ委ね、
+    envelope の ``total`` を表示する。sort はホワイトリストで検証し、
+    テンプレートへ実の aria-sort / ▲▼ を渡す。失敗は共有ハンドラへ委ね、
     ``partials/error.html`` を描画する。
     """
+    active_sort_key, active_sort_dir = normalize_sort(sort_by, sort_dir)
     try:
         condition = ScreeningCondition(
             per_min=per_min,
@@ -366,6 +377,8 @@ async def screening_results(
             condition,
             limit=max(1, min(limit, MAX_PAGE_SIZE)),
             offset=max(0, offset),
+            sort_by=active_sort_key,
+            sort_dir=active_sort_dir,
         )
     except Exception as exc:
         raise AppException(
@@ -374,6 +387,18 @@ async def screening_results(
             status_code=503,
             context={"original_error": exc},
         ) from exc
+    # クエリ引継ぎ用: 条件 + limit/offset + 正規化済み sort。
+    forwarded = []
+    for field, value in condition.model_dump(exclude_none=True).items():
+        forwarded.append((field, str(value)))
+    forwarded.extend(
+        [
+            ("limit", str(result.limit)),
+            ("offset", str(result.offset)),
+            ("sort_by", active_sort_key),
+            ("sort_dir", active_sort_dir),
+        ]
+    )
     return _render(
         request,
         "partials/screening/results.html",
@@ -382,6 +407,9 @@ async def screening_results(
             "condition": condition,
             "conditions_display": condition.describe(),
             "cursor": result,
+            "sort_key": active_sort_key,
+            "sort_dir": active_sort_dir,
             "query_params": request.url.query,
+            "screening_query": urlencode(forwarded),
         },
     )

@@ -95,6 +95,77 @@ async def test_run_page_end_to_end_with_sqlite():
 
 
 @pytest.mark.asyncio
+async def test_run_page_applies_sort_and_stable_pagination_with_sqlite():
+    """実 DB でソート方向とタイブレーカーによるページングを確認する。"""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda sync: [t.create(sync, checkfirst=True) for t in TABLES])
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            session.add_all(
+                [StockMaster(stock_code=f"S{i}.T", stock_name=f"株{i}") for i in range(1, 4)]
+            )
+            for i in range(1, 4):
+                doc = EdinetDocument(
+                    sec_code=f"100000{i}",
+                    doc_id=f"D{i}",
+                    submission_date=date(2025, 6, 30),
+                )
+                session.add(doc)
+                await session.flush()
+                session.add_all(
+                    [
+                        StockCodeMapping(sec_code=f"100000{i}", stock_code=f"S{i}.T"),
+                        Stocks1d(
+                            symbol=f"S{i}.T",
+                            timestamp=date(2025, 6, 30),
+                            close=float(i * 100),
+                            open=float(i * 100),
+                            high=float(i * 100),
+                            low=float(i * 100),
+                            volume=1000,
+                        ),
+                        EdinetProfitAndLoss(
+                            edinet_document_id=doc.id,
+                            period_end_date=date(2025, 3, 31),
+                            eps=float(i * 10),
+                            roe=float(i),
+                        ),
+                        EdinetBalanceSheet(
+                            edinet_document_id=doc.id,
+                            period_end_date=date(2025, 3, 31),
+                            bps=float(i * 50),
+                        ),
+                    ]
+                )
+            await session.commit()
+
+            repo = ScreeningResultRepository(session=session)
+            rows, total = await repo.run_page(
+                ScreeningCondition(), limit=3, offset=0, sort_by="roe", sort_dir="desc"
+            )
+            assert total == 3
+            assert [row["symbol"] for row in rows] == ["S3.T", "S2.T", "S1.T"]
+
+            rows, _ = await repo.run_page(
+                ScreeningCondition(), limit=3, offset=0, sort_by="symbol", sort_dir="asc"
+            )
+            assert [row["symbol"] for row in rows] == ["S1.T", "S2.T", "S3.T"]
+
+            # 不正値は既定 (symbol asc) へフォールバックする。
+            rows, _ = await repo.run_page(
+                ScreeningCondition(),
+                limit=3,
+                offset=0,
+                sort_by="drop_table",
+                sort_dir="sideways",
+            )
+            assert [row["symbol"] for row in rows] == ["S1.T", "S2.T", "S3.T"]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_run_page_uses_latest_document_and_price_and_keeps_missing_values():
     """最新提出書類・最新価格のみを採用し、欠損は 0 で埋めない。"""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")

@@ -5,6 +5,7 @@ XPath のみを使用し、オプションの cssselect には依存しない。
 """
 
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -547,3 +548,24 @@ def test_screening_page_renders_filters_and_result_container(client: TestClient)
     assert len(container) == 1
     assert container[0].get("hx-get") == "/fragments/screening/results"
     assert "/static/js/screening.js" in [s.get("src") for s in doc.xpath("//script[@src]")]
+
+
+def test_stock_detail_restores_screening_query_as_return_link(client: TestClient):
+    """Story 3.2: 行リンクの ?q=... が詳細画面の戻り導線へ渡る。"""
+    query = "per_min=8&roe_min=8&limit=100&offset=100&sort_by=roe&sort_dir=desc"
+    res = client.get("/stocks/7203.T", params={"q": query})
+    doc = html.fromstring(res.text)
+    links = doc.xpath("//a[@data-stock-detail-return]")
+    assert len(links) == 1
+    href = links[0].get("href")
+    assert href.startswith("/screener?")
+    inner_query = urlparse(href).query
+    assert "sort_by=roe" in inner_query
+    assert "sort_dir=desc" in inner_query
+    assert "offset=100" in inner_query
+    assert "per_min=8" in inner_query
+
+    # q なし／キーワード検索の q では戻り導線を出さない。
+    for path in ("/stocks/7203.T", "/stocks", "/stocks?q=トヨタ"):
+        doc = html.fromstring(client.get(path).text)
+        assert doc.xpath("//a[@data-stock-detail-return]") == []
