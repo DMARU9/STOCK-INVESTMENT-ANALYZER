@@ -165,3 +165,19 @@ class TestNoDbDependency:
 
         assert "AsyncSession" not in source
         assert "select(" not in source
+
+
+class TestListPositions:
+    """list_positions が Repository へ委譲することを検証する。"""
+
+    @pytest.mark.asyncio
+    async def test_delegates_to_repository_with_account_id(self):
+        """DTO をそのまま返し、account_id を Repo へ渡す（SQL を触らない）."""
+        positions = [pos("7203.T", 2, Decimal("2650.5"))]
+        repo = FakePortfolioRepo(positions)
+        service = PortfolioValuationService(portfolio_repo=repo)
+
+        result = await service.list_positions(7)
+
+        assert result is positions
+        assert repo.called_with == 7

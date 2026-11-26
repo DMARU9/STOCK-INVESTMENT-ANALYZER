@@ -72,9 +72,11 @@ function buildDom() {
     container.appendChild(el);
     els[id] = el;
   }
+  const listeners = {};
   global.document = {
     activeElement: null,
-    addEventListener: () => {},
+    addEventListener: (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); },
+    dispatchEvent: e => { (listeners[e.type] || []).forEach(fn => fn(e)); },
     contains: el => el === container || container.children.indexOf(el) !== -1,
     querySelector: sel => {
       if (sel === '[data-widget-container]') return container;
@@ -90,8 +92,11 @@ function buildDom() {
 // グローバル準備（dashboard.js の読み込みより前）。
 // ---------------------------------------------------------------------
 let dom = buildDom();
+const windowListeners = {};
 global.window = {
-  addEventListener: () => {},
+  addEventListener: (name, fn) => {
+    (windowListeners[name] = windowListeners[name] || []).push(fn);
+  },
   localStorage: {
     getItem: k => (k in store ? store[k] : null),
     setItem: (k, v) => {
@@ -393,6 +398,44 @@ press(failBack, 'valuation', 'ArrowDown', gripTarget);
 press(failBack, 'valuation', 'Enter', gripTarget);
 assert.deepStrictEqual(childOrder(container), WIDGET_IDS);
 failWrites = false;
+
+// 他タブの storage イベント: 保存済み envelope を再読込し DOM/共有状態へ反映する。
+delete store[KEY];
+let synced;
+({c: synced, container, els} = fresh());
+const otherTab = {
+  version: 1,
+  payload: WIDGET_IDS.map((id, i) => ({id, visible: true, order: 4 - i})),
+};
+(windowListeners.storage || []).forEach(fn => fn({key: KEY, newValue: JSON.stringify(otherTab)}));
+const reverseOrder = ['trigger','news','indices','holdings','valuation'];
+assert.deepStrictEqual(synced.ordered().map(w => w.id), reverseOrder);
+assert.deepStrictEqual(childOrder(container), reverseOrder);
+assert.strictEqual(synced.grabbed, null);
+assert.strictEqual(synced.announcement, '');
+assert.strictEqual(mod.isWidgetVisible('trigger'), true);
+// 壊れた値が来ても前回の状態を維持し、DOM は崩れない。
+(windowListeners.storage || []).forEach(fn => fn({key: KEY, newValue: '{bad json'}));
+assert.deepStrictEqual(childOrder(container), reverseOrder);
+// parseable だが契約違反（全 non-visible）の envelope も捨てる。
+// これを validate() の既定値フォールバックに通すと利用者の設定が失われる。
+const allHidden = {
+  version: 1,
+  payload: WIDGET_IDS.map((id, i) => ({id, visible: false, order: i})),
+};
+(windowListeners.storage || []).forEach(fn => fn({key: KEY, newValue: JSON.stringify(allHidden)}));
+assert.deepStrictEqual(childOrder(container), reverseOrder);
+// 未知 id を含む envelope も同様に捨てる。
+const unknownId = {
+  version: 1,
+  payload: WIDGET_IDS.map((id, i) => ({id: i === 0 ? 'ghost' : id, visible: true, order: i})),
+};
+(windowListeners.storage || []).forEach(fn => fn({key: KEY, newValue: JSON.stringify(unknownId)}));
+assert.deepStrictEqual(childOrder(container), reverseOrder);
+// 別キーのイベント／削除（newValue=null）では何もしない。
+(windowListeners.storage || []).forEach(fn => fn({key: 'other-key', newValue: null}));
+(windowListeners.storage || []).forEach(fn => fn({key: KEY, newValue: null}));
+assert.deepStrictEqual(childOrder(container), reverseOrder);
 
 console.log('widget customization node probe: PASS');
 """

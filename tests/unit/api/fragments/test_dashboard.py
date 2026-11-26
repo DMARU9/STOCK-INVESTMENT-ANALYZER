@@ -196,7 +196,8 @@ def test_unavailable_fragments_use_shared_error_contract(auth_client, freshness,
     assert banner.get("data-error-code") == "DASHBOARD_DATA_UNAVAILABLE"
     assert banner.get("data-request-id", "").startswith("req-")
     assert len(doc.xpath("//button[contains(@class,'error-fragment__retry')]")) == 1
-    assert freshness.last_failed is True
+    # v1 未接続シグナルは「失敗」ではなく「データなし」として扱い、鮮度を汚染しない。
+    assert freshness.last_failed is False
     assert freshness.last_success is None
 
 
@@ -216,6 +217,7 @@ def test_indices_failure_does_not_break_valuation_fragment(auth_client, freshnes
     assert ok.status_code == 200
     assert "777" in html.fromstring(ok.text).text_content()
     assert freshness.last_failed is False
+    assert freshness.last_success is not None
 
 
 def test_unauthenticated_fragment_returns_401(client: TestClient, freshness):
@@ -234,14 +236,15 @@ def test_freshness_is_last_success_not_now(client: TestClient, freshness):
     freshness.mark_success(datetime(2026, 1, 1, 9, 42, tzinfo=timezone.utc))
     freshness.mark_failure()
     value = _freshness(freshness)
-    assert value == {"time": "09:42", "failed": True, "has_data": True}
+    # UTC 09:42 は JST 18:42 として表示する。
+    assert value == {"time": "18:42", "failed": True, "has_data": True}
 
     doc = html.fromstring(client.get("/").text)
     assert (
         doc.xpath("//*[contains(@class,'header-meta')]")[0]
         .text_content()
         .strip()
-        .endswith("09:42 最終成功")
+        .endswith("18:42 最終成功")
     )
 
 
@@ -445,6 +448,17 @@ def test_trigger_markup_wires_indicator_and_no_double_submit(auth_client):
     assert "再試行" in retry.text_content()
 
 
+def test_job_status_success_has_retrigger_button(auth_client):
+    """成功状態でも再取得ボタンが同じ場所に残る。"""
+    res = auth_client.get(JOB_STATUS_BASE + "?state=success&completed_at=15:42", headers=HX_HEADERS)
+    doc = html.fromstring(res.text)
+    trigger = doc.xpath("//button[@data-job-trigger]")
+    assert len(trigger) == 1
+    assert "再取得" in trigger[0].text_content()
+    assert trigger[0].get("hx-post") == TRIGGER_URL
+    assert doc.xpath("//*[@data-job-state]")[0].get("data-job-state") == "success"
+
+
 def test_job_status_success_without_time_has_no_none(auth_client):
     """completed_at が無い success でも `None` を表示しない."""
     res = auth_client.get(JOB_STATUS_BASE + "?state=success", headers=HX_HEADERS)
@@ -463,6 +477,46 @@ def test_trigger_success_uses_jst_clock(auth_client):
     after = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%H:%M")
     clock = html.fromstring(res.text).xpath("//*[@data-job-badge]")[0].get("data-status-label")
     assert clock in (f"取得完了 {before}", f"取得完了 {after}")
+
+
+def test_trigger_completed_at_is_read_after_refresh(auth_client, monkeypatch):
+    """完了時刻が refresh 完了後に取得される（開始時刻を流用しない）."""
+    from datetime import datetime
+
+    from app.api.dependencies.services import get_latest_stocks_refresh_service
+    import sys
+
+    fragments_router = sys.modules["app.api.fragments.router"]
+    real_datetime = datetime
+
+    class StepClock:
+        """呼び出しごとに異なる HH:MM を返す時計。"""
+
+        def __init__(self):
+            self.calls = 0
+
+        def now(self, tz):
+            self.calls += 1
+            # refresh 後に1度だけ呼ばれ、開始時刻(09:00)と異なる値を返す。
+            return real_datetime(2026, 1, 1, 10, 30, tzinfo=tz)
+
+    class RefreshWithClock:
+        async def run_refresh(self):
+            # router が refresh 前に時計を呼ばないことを検証する。
+            assert clock.calls == 0
+
+    clock = StepClock()
+    monkeypatch.setattr(fragments_router, "datetime", SimpleNamespace(now=clock.now))
+    app.dependency_overrides[get_latest_stocks_refresh_service] = lambda: RefreshWithClock()
+    try:
+        res = auth_client.post(TRIGGER_URL, headers=HX_HEADERS)
+    finally:
+        app.dependency_overrides.pop(get_latest_stocks_refresh_service, None)
+
+    label = html.fromstring(res.text).xpath("//*[@data-job-badge]")[0].get("data-status-label")
+    assert label.startswith("取得完了 ")
+    assert label.split(" ", 1)[1] == "10:30"
+    assert clock.calls == 1
 
 
 def test_trigger_error_retry_swaps_and_guards_double_submit(auth_client):
@@ -486,3 +540,35 @@ def test_trigger_error_retry_swaps_and_guards_double_submit(auth_client):
     retry = doc.xpath("//button[@data-job-trigger]")[0]
     assert retry.get("hx-post") == TRIGGER_URL
     assert retry.get("hx-indicator") == "#job-indicator"
+
+
+def test_freshness_store_isolates_accounts():
+    """あるアカウントの成否が別アカウントの鮮度を汚染しない。"""
+    from app.services.portfolio import DashboardFreshnessStore
+
+    store = DashboardFreshnessStore()
+    store.mark_success(datetime(2026, 1, 1, 9, 0, tzinfo=timezone.utc), account_id=1)
+    store.mark_failure(account_id=2)
+
+    assert store.snapshot(1) == ("18:00", False)
+    assert store.snapshot(2) == (None, True)
+    assert store.snapshot(1) != store.snapshot(2)
+
+
+def test_mark_unavailable_does_not_set_failure():
+    """v1 未接続シグナルは失敗扱いにならず、最終成功も維持する。"""
+    from app.services.portfolio import DashboardFreshnessStore
+
+    store = DashboardFreshnessStore()
+    store.mark_success(datetime(2026, 1, 1, 9, 0, tzinfo=timezone.utc), account_id=1)
+    store.mark_unavailable(account_id=1)
+
+    assert store.snapshot(1) == ("18:00", False)
+
+
+def test_non_dashboard_pages_have_no_freshness_clock(client: TestClient):
+    """/stocks 等は時刻を出さず、ダッシュボード由来の鮮度も流用しない。"""
+    for path in ("/stocks", "/screener", "/backtest"):
+        doc = html.fromstring(client.get(path).text)
+        meta = doc.xpath("//*[contains(@class,'header-meta')]")
+        assert meta and meta[0].text_content().strip() == "", path

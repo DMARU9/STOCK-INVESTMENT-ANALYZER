@@ -31,7 +31,7 @@ poetry run uvicorn app.main:app --reload --port 8000
 poetry run pytest
 
 # 特定テストファイルを実行
-poetry run pytest tests/unit/api/admin/test_batch.py -q
+poetry run pytest tests/unit/api/fragments/test_dashboard.py -q
 
 # Unit のみを軽量実行（カバレッジのみ除外、並列は維持）
 poetry run pytest -o addopts="-ra -q -n auto --dist=loadgroup" tests/unit/

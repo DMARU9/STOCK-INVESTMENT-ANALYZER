@@ -59,6 +59,19 @@
     });
 
     /**
+     * 再取得でウィジェットが差し替わる前に、aria-busy を true へ戻す。
+     * dashboard.js がウィジェット再取得の直前にこのイベントを dispatch する。
+     */
+    document.addEventListener("sia:dashboard:resync", function () {
+        var grid = document.querySelector("[data-dashboard]");
+        if (!grid) {
+            return;
+        }
+        settled = 0;
+        grid.setAttribute("aria-busy", "true");
+    });
+
+    /**
      * 画面ローカルの振る舞い（ダッシュボードのジョブ状態／カスタマイズ）は
      * app/static/js/dashboard.js に置く（AD-11）。このファイルは共通のみ。
      */

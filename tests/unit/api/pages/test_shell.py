@@ -97,6 +97,19 @@ def test_pinned_cdn_assets_have_sri(client: TestClient):
     )
 
 
+def test_script_load_order_supports_alpine_init(client: TestClient):
+    """htmx → Alpine(defer) → app.js → dashboard.js の順で読み込まれる。"""
+    doc = html.fromstring(client.get("/").text)
+    scripts = {s.get("src"): s for s in doc.xpath("//script[@src]")}
+    names = list(scripts)
+
+    htmx = next(n for n in names if "htmx.org@2.0.11" in n)
+    alpine = next(n for n in names if "alpinejs@3.17.5" in n)
+    assert scripts[alpine].get("defer") is not None, "Alpine は defer で読み込む"
+    assert names.index(htmx) < names.index(alpine)
+    assert names.index("/static/js/app.js") < names.index("/static/js/dashboard.js")
+
+
 def test_old_routes_return_404(client: TestClient):
     """削除した旧ルートは 404 を返し、テンプレートエラーや 500 にならない."""
     assert client.get("/admin/batch").status_code == 404
@@ -313,8 +326,45 @@ def test_dashboard_html_loads_screen_js_and_stores_no_server_settings(client: Te
     # Alpine 登録（defer 読み込み）とヘッダの store 参照が配線されている。
     assert "alpine:init" in js
     assert 'Alpine.data("dashboardWidgets"' in js
+    assert '"sia:dashboard:resync"' in js
     header = doc.xpath("//*[@data-job-status]")[0]
     assert "$store.dashboardWidgets.visible('trigger')" in (header.get("x-bind:hidden") or "")
+    assert "jobAnnouncementActive()" in (header.get("x-bind:hidden") or "")
+
+
+def test_app_js_resets_busy_on_resync():
+    """再取得前に aria-busy を true へ戻し、解除カウンタをリセットする。"""
+    root = Path(__file__).resolve().parents[4]
+    js = (root / "app/static/js/app.js").read_text()
+    assert '"sia:dashboard:resync"' in js
+    assert 'setAttribute("aria-busy", "true")' in js
+    assert "settled = 0" in js
+
+
+def test_responsive_and_reduced_motion_css_contract():
+    """360px 折返しと prefers-reduced-motion が CSS に定義されている."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    assert "@media (max-width: 767px)" in css
+    assert "@media (max-width: 359px)" in css
+    assert "@media (prefers-reduced-motion: reduce)" in css
+    # 操作ボタンが狭い画面で折り返すこと（CSS order で並べ替えない契約と併せて確認）
+    assert ".widget-controls" in css
+    reduced = css.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+    assert "transition: none !important" in reduced
+    assert "animation: none !important" in reduced
+
+
+def test_htmx_swap_and_dom_reorder_share_node_identity():
+    """swap × reorder 競合を防ぐフックが dashboard.js に存在する.
+
+    実 DOM ノードを appendChild で並べ替え、afterSwap で再解決する契約を
+    Node probe（test_widget_customization_js.py）が実行時に担保する。ここでは
+    JS ソース上で両フックが残っていることを静的に確認する。
+    """
+    js = (CSS_PATH.parent.parent / "js" / "dashboard.js").read_text(encoding="utf-8")
+    assert "applyDomOrder" in js
+    assert "appendChild" in js
+    assert "htmx:afterSwap" in js
 
 
 def test_app_js_keeps_common_bootstrap_only():

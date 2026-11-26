@@ -67,12 +67,12 @@ class LatestStocksRepository(BaseRepository):
                 if isinstance(row.timestamp, str)
                 else row.timestamp
             ),
-            "open": Decimal(str(row.open)),
-            "high": Decimal(str(row.high)),
-            "low": Decimal(str(row.low)),
+            "open": (Decimal(str(row.open)) if row.open is not None else None),
+            "high": (Decimal(str(row.high)) if row.high is not None else None),
+            "low": (Decimal(str(row.low)) if row.low is not None else None),
             "close": (Decimal(str(row.close)) if row.close is not None else None),
             "adj_close": (Decimal(str(row.adj_close)) if row.adj_close is not None else None),
-            "volume": int(row.volume),
+            "volume": (int(row.volume) if row.volume is not None else None),
         }
 
 

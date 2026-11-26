@@ -113,3 +113,22 @@ context:
 | `[aria-busy]` の CSS セレクタが無い（edge claim） | low | 仕様は高さ固定と HTML 属性を要求し、CSS でのビジュアル styling は要求しない。→ false。 |
 | skip link／数値ヘルパーが未対応（blind） | low | Story 1.1 の deferred-work に記録済みで、この Story の intent 外。→ defer（既存の deferred entry に委ねる）。 |
 | `warning.code` が描画されず `role="status"` のみ（verification other） | low | 仕様は warning の code/message/affected の契約保持を求めるが、code の画面表示は明示しない。affected と message は描画済み。→ false。 |
+
+## Retro action 5: JWT トークンキー契約（曖昧さの解消）
+
+Epic 1 retro で、フラグメント要求への JWT 付与が AC に無いまま load-bearing 化していたため、契約をここに明文化する。
+
+- キー候補（検索順）: `sessionStorage` → `localStorage` の順で `access_token` / `accessToken` / `token`。
+- 値が存在しない場合は `Authorization` を付けず、サーバの既存ハンドラが 401 を返す（認証基盤は v1 外で変更しない）。
+- トークンを書き込む本番ログイン UI は v1 スコープ外。将来ログイン UI を実装する際は、上記キーのいずれかへ統合する。
+- v1 では `app.js` の `htmx:configRequest` が `/fragments/` 始まりのパスにのみ付与する。
+
+実行時契約テスト: `tests/unit/api/fragments/test_browser_bootstrap.py`（Node probe）。サーバ側 authorization が効いていることを override 無しで確認するテスト: `tests/unit/api/fragments/test_dashboard.py::test_unauthenticated_fragment_returns_401`。
+
+## Retro action 4: 鮮度契約の再調整（承認済み AC の現実化）
+
+- 時刻は保存時に UTC を維持し、表示境界（`DashboardFreshnessStore.snapshot()`）で JST へ変換して `HH:MM` を返す（Story 1.5 の完了バッジと基準を統一）。
+- v1 で未接続の指数／ニュースは `mark_failure()` ではなく `mark_unavailable()` を呼び、最終成功時刻と失敗状態を汚染しない。503 契約は維持。
+- valuation / holdings の Service 例外時は `mark_failure()` を記録する。
+- 鮮度ストアはアカウント ID ごとに状態を分離する。ヘッダ骨格は認証を持たないため、共有スロットにも最新成功を鏡映する（ダッシュボードヘッダ表示用）。
+- `/stocks` / `/screener` / `/backtest` は render-clock を使わず、時刻なしのプレースホルダを表示する。

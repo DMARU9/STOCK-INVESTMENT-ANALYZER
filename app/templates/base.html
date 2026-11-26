@@ -36,8 +36,9 @@
                 {# Story 1.5: 手動トリガとクライアント側ジョブ状態のマウント点。#}
                 {# 初期状態は「未開始」。サーバ側ジョブ永続化は行わない。#}
                 {# Story 1.6: データ取得 widget を非表示にしたらヘッダのトリガも隠す。 #}
+                {# ただし job 進行中／完了直後の告知は保持する（retro action 8）。 #}
                 <div class="job-status" data-job-status
-                     x-bind:hidden="!$store.dashboardWidgets.visible('trigger')">
+                     x-bind:hidden="!$store.dashboardWidgets.visible('trigger') && !$store.dashboardWidgets.jobAnnouncementActive()">
                     {% include "partials/dashboard/job_status.html" with context %}
                 </div>
                 <span class="job-indicator hx-indicator" id="job-indicator" aria-hidden="true">取得中…</span>

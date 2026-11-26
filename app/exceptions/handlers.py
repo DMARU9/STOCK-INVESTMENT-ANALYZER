@@ -125,6 +125,9 @@ def _render_fragment_error(
     message: str,
     request_id: str,
     headers: dict[str, str] | None = None,
+    retry_target: str | None = None,
+    refresh_failed: bool = False,
+    retry_url: str | None = None,
 ) -> HTMLResponse:
     """`partials/error.html` を描画して HTML エラーレスポンスを返す.
 
@@ -151,7 +154,11 @@ def _render_fragment_error(
             "message": envelope["error"]["message"],
             "request_id": envelope["meta"]["request_id"],
             "hx_requested": hx_requested,
-            "retry_url": _get_request_path(request),
+            "retry_url": retry_url or _get_request_path(request),
+            # 元リクエストのメソッドを再試行へ引き継ぐ（POST 由来の 5xx を GET に変えない）。
+            "retry_method": getattr(request, "method", "get").lower(),
+            "retry_target": retry_target,
+            "refresh_failed": refresh_failed,
         },
         status_code=status_code,
         headers=headers,

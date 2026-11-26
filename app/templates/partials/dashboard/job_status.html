@@ -7,14 +7,13 @@
 {% if state == 'success' %}{% set label = '取得完了' ~ (' ' ~ completed_at if completed_at else '') %}{% endif %}
 <div class="job-status-fragment" data-job-state="{{ state }}" id="job-status-fragment"
      hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }">
-    {% if state in ('not_started', 'failed') %}
+    {% if state != 'running' %}
         {% include "partials/dashboard/trigger.html" with context %}
-    {% else %}
-        <span class="badge badge--{{ state }}" tabindex="-1"
-              aria-live="polite" data-job-badge
-              data-status-label="{{ label }}">{{ label }}</span>
-        {% if state == 'running' %}
-            <span class="job-indicator hx-indicator" aria-hidden="true">取得中…</span>
-        {% endif %}
+    {% endif %}
+    <span class="badge badge--{{ state }}" tabindex="-1"
+          aria-live="polite" data-job-badge
+          data-status-label="{{ label }}">{{ label }}</span>
+    {% if state == 'running' %}
+        <span class="job-indicator hx-indicator" aria-hidden="true">取得中…</span>
     {% endif %}
 </div>

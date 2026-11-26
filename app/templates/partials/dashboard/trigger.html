@@ -1,11 +1,8 @@
 {# 手動データ取得トリガとステータスバッジ（job_status.html から include される内側）。#}
 {# 取得ボタンと同じ位置に再試行ボタンを描画し、状態はテキストでも伝える。#}
 {% set trigger_path = trigger_path|default('/fragments/dashboard/trigger') %}
-<span class="badge badge--{{ state }}" tabindex="-1"
-      aria-live="polite" data-job-badge
-      data-status-label="{{ label }}">{{ label }}</span>
 <button type="button" class="btn btn-primary btn-sm job-trigger"
         hx-post="{{ trigger_path }}" hx-target="#job-status-fragment"
         hx-swap="outerHTML"
         hx-indicator="#job-indicator"
-        data-job-trigger>{% if state == 'failed' %}再試行{% else %}データ取得{% endif %}</button>
+        data-job-trigger>{% if state == 'failed' %}再試行{% elif state == 'success' %}再取得{% else %}データ取得{% endif %}</button>

@@ -19,7 +19,7 @@ from app.api.dependencies.services import (
     get_portfolio_valuation_service,
 )
 from app.exceptions.base import AppException
-from app.exceptions.handlers import generate_request_id
+from app.exceptions.handlers import _get_or_create_request_id, _render_fragment_error
 from app.services.data_synchronization.views.latest_stocks.refresh import (
     LatestStocksRefreshService,
 )
@@ -87,17 +87,7 @@ def _render(request: Request, name: str, context: dict, status_code: int = 200) 
 
 def _request_id(request: Request) -> str:
     """共有エラー契約と同じ request_id をリクエスト内で再利用する."""
-    state = getattr(request, "state", None)
-    existing = getattr(state, "sia_request_id", None)
-    if isinstance(existing, str):
-        return existing
-    request_id = generate_request_id()
-    if state is not None:
-        try:
-            state.sia_request_id = request_id
-        except (AttributeError, TypeError):
-            pass
-    return request_id
+    return _get_or_create_request_id(request)
 
 
 def _unavailable(part: str) -> AppException:
@@ -117,9 +107,16 @@ async def dashboard_valuation(
     freshness: DashboardFreshnessStore = Depends(get_dashboard_freshness),
 ) -> HTMLResponse:
     """評価額フラグメントを描画する. 評価額は Service の結果のみを使う."""
-    valuation = await service.calculate(current_user.id)
+    try:
+        valuation = await service.calculate(current_user.id)
+        positions = await service.list_positions(current_user.id)
+    except Exception:
+        freshness.mark_failure(current_user.id)
+        freshness.mark_failure()
+        raise
+    freshness.mark_success(valuation.computed_at, current_user.id)
+    # ヘッダ骨格は認証を持たないため、共有スロットにも反映する。
     freshness.mark_success(valuation.computed_at)
-    positions = await service.list_positions(current_user.id)
     return _render(
         request,
         "partials/dashboard/valuation.html",
@@ -140,7 +137,13 @@ async def dashboard_holdings(
     freshness: DashboardFreshnessStore = Depends(get_dashboard_freshness),
 ) -> HTMLResponse:
     """保有明細フラグメントを描画する. Repository は Service 経由でのみ呼ぶ."""
-    positions = await service.list_positions(current_user.id)
+    try:
+        positions = await service.list_positions(current_user.id)
+    except Exception:
+        freshness.mark_failure(current_user.id)
+        freshness.mark_failure()
+        raise
+    freshness.mark_success(datetime.now(timezone.utc), current_user.id)
     freshness.mark_success(datetime.now(timezone.utc))
     return _render(request, "partials/dashboard/holdings.html", {"positions": positions})
 
@@ -202,28 +205,24 @@ async def dashboard_trigger(
     Returns:
         HTMLResponse: ``text/html`` の成功バッジまたは共有エラーフラグメント
     """
-    completed_at = datetime.now(JST).strftime("%H:%M")
     try:
         await service.run_refresh()
     except Exception as exc:
         # 共有エラー契約（partials/error.html）へ委ねる。再試行はトリガと同じ
-        # 位置（バッジ）で同じ POST を打つため、method/target を上書きする。
+        # 位置（バッジ）で同じ POST を打つため、target/url を上書きする。
         # code/message/request_id と再試行1つの契約は共有テンプレートが担う。
-        return _render(
+        return _render_fragment_error(
             request,
-            "partials/error.html",
-            {
-                "code": getattr(exc, "error_code", None) or "DATA_REFRESH_FAILED",
-                "message": getattr(exc, "message", None) or f"データ取得に失敗しました: {exc}",
-                "request_id": _request_id(request),
-                "hx_requested": str(request.headers.get("HX-Request", "")).lower() == "true",
-                "retry_url": TRIGGER_PATH,
-                "retry_method": "post",
-                "retry_target": "#job-status-fragment",
-                "refresh_failed": True,
-            },
-            status_code=503,
+            503,
+            getattr(exc, "error_code", None) or "DATA_REFRESH_FAILED",
+            getattr(exc, "message", None) or f"データ取得に失敗しました: {exc}",
+            _request_id(request),
+            retry_url=TRIGGER_PATH,
+            retry_target="#job-status-fragment",
+            refresh_failed=True,
         )
+    # 完了時刻は await の後に取得する（開始時刻を完了と誤表示しない）。
+    completed_at = datetime.now(JST).strftime("%H:%M")
     return _render(
         request,
         "partials/dashboard/job_status.html",
@@ -244,7 +243,7 @@ async def dashboard_indices(
     freshness: DashboardFreshnessStore = Depends(get_dashboard_freshness),
 ) -> HTMLResponse:
     """指数フラグメント. v1 はデータソースを持たないため失敗を返す."""
-    freshness.mark_failure()
+    freshness.mark_unavailable(current_user.id)
     raise _unavailable("主要指数")
 
 
@@ -255,5 +254,5 @@ async def dashboard_news(
     freshness: DashboardFreshnessStore = Depends(get_dashboard_freshness),
 ) -> HTMLResponse:
     """ニュースフラグメント. v1 はデータソースを持たないため失敗を返す."""
-    freshness.mark_failure()
+    freshness.mark_unavailable(current_user.id)
     raise _unavailable("最新ニュース")

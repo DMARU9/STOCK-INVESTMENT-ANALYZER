@@ -6,8 +6,6 @@
 ヘッダの鮮度はデータウィジェット実装前のため既定値を渡す（後続 Story が上書きする）。
 """
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
@@ -21,8 +19,8 @@ def _shell_context(active_nav: str, page_title: str, freshness: dict | None = No
     """共通シェルのテンプレート変数を組み立てる."""
     return {
         "active_nav": active_nav,
-        "freshness": freshness
-        or {"time": datetime.now().strftime("%H:%M"), "failed": False, "has_data": False},
+        # 他画面はダッシュボード由来の鮮度を持たないため、時刻を出さない。
+        "freshness": freshness or {"time": None, "failed": False, "has_data": False},
         "page_title": page_title,
     }
 

@@ -95,6 +95,22 @@ def test_http_exception_force_error_returns_html(auth_client: TestClient):
     assert len(data["retry_buttons"]) == 1
 
 
+def test_force_error_is_disabled_outside_test_env(auth_client: TestClient, monkeypatch):
+    """is_test=False では force_error フックが発火せず 200 を返す（本番常設フックの暴走防止）."""
+    import sys
+
+    router_module = sys.modules["app.api.fragments.router"]
+
+    class ProdSettings:
+        is_test = False
+
+    monkeypatch.setattr(router_module, "get_settings", lambda: ProdSettings())
+
+    for mode in ("app", "http"):
+        response = auth_client.get(FRAGMENT_URL, params={"force_error": mode}, headers=HX_HEADERS)
+        assert response.status_code == 200
+
+
 def test_unregistered_fragment_path_returns_html_404(auth_client: TestClient):
     """未登録の /fragments/* パス(Starlette 404)も HTML エラーを返す."""
     response = auth_client.get("/fragments/dashboard/no-such-part", headers=HX_HEADERS)

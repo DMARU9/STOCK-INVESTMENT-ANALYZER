@@ -51,7 +51,9 @@
 
     function currentState() {
         var frag = fragment();
-        return frag ? frag.getAttribute("data-job-state") : null;
+        var state = frag ? frag.getAttribute("data-job-state") : null;
+        setJobState(state);
+        return state;
     }
 
     function disableTrigger() {
@@ -101,6 +103,8 @@
         if (!grid) {
             return;
         }
+        // 再取得前に aria-busy を true へ戻し、解除カウンタをリセットする。
+        document.dispatchEvent(new CustomEvent("sia:dashboard:resync"));
         var bodies = grid.querySelectorAll(".widget-card__body[hx-get]");
         for (var i = 0; i < bodies.length; i += 1) {
             window.htmx.ajax("GET", bodies[i].getAttribute("hx-get"), {
@@ -218,15 +222,22 @@
      * at least 1 visible（全非表示は不可）。order は 0..n-1 の連続した並び。
      */
     function validate(envelope) {
+        return isValid(envelope) ? envelope.payload.map(function (w) {
+            return { id: w.id, visible: w.visible, order: w.order };
+        }) : defaults();
+    }
+
+    /** envelope が契約を満たすか。他タブ同期では false を「捨てる」意味に使う。 */
+    function isValid(envelope) {
         if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
-            return defaults();
+            return false;
         }
         if (envelope.version !== SCHEMA_VERSION) {
-            return defaults();
+            return false;
         }
         var payload = envelope.payload;
         if (!Array.isArray(payload) || payload.length !== DEFAULT_WIDGETS.length) {
-            return defaults();
+            return false;
         }
         var seen = {};
         var orders = {};
@@ -234,27 +245,23 @@
         for (var i = 0; i < payload.length; i += 1) {
             var item = payload[i];
             if (!item || typeof item !== "object" || Array.isArray(item)) {
-                return defaults();
+                return false;
             }
             if (VALID_IDS.indexOf(item.id) === -1 || seen[item.id]) {
-                return defaults();
+                return false;
             }
             if (typeof item.visible !== "boolean") {
-                return defaults();
+                return false;
             }
             if (!Number.isInteger(item.order) || item.order < 0
                     || item.order >= DEFAULT_WIDGETS.length || orders[item.order]) {
-                return defaults();
+                return false;
             }
             seen[item.id] = true;
             orders[item.order] = true;
-            state.push({ id: item.id, visible: item.visible, order: item.order });
+            state.push(item);
         }
-        var visibleCount = state.filter(function (s) { return s.visible; }).length;
-        if (visibleCount === 0) {
-            return defaults();
-        }
-        return state;
+        return state.some(function (s) { return s.visible; });
     }
 
     /** 保存に成功した last-known-good を保持する（保存失敗時のフォールバック用）。 */
@@ -344,6 +351,9 @@
         }
     }
 
+    // 現在の grid の component。他タブの保存を反映するときに状態を差し替える。
+    var activeComponent = null;
+
     /**
      * Alpine component: ダッシュボードの表示／並び状態。
      *
@@ -364,7 +374,7 @@
         }
         // 再訪時: 保存済み order に従って初期 HTML のノードを実 DOM で並べる。
         applyDomOrder(initial);
-        return {
+        var component = {
             widgets: initial,
             grabbed: null,
             pendingOrder: null,
@@ -375,6 +385,41 @@
                 for (var i = 0; i < this.widgets.length; i += 1) {
                     setSharedVisibility(this.widgets[i].id, this.widgets[i].visible);
                 }
+            },
+
+            /**
+             * 他タブが保存した envelope を反映する（storage イベント経由）。
+             * 未確定の掴みは破棄し、告知はしない（利用者の操作ではないため）。
+             */
+            syncFromStorage: function (newValue) {
+                var envelope = null;
+                try {
+                    envelope = newValue ? JSON.parse(newValue) : null;
+                } catch (err) {
+                    envelope = null;
+                }
+                // parseable だが契約違反の envelope も捨てる。validate() の
+                // 既定値フォールバックを通すと利用者の設定が失われるため。
+                var incoming = isValid(envelope) ? envelope.payload : null;
+                // 不正な値は捨て、現在の状態を維持する（既定値へ戻すと他タブの
+                // 一時的な壊れた書込で利用者の設定が失われる）。
+                if (!incoming) {
+                    return;
+                }
+                if (this.grabbed) {
+                    this.grabbed = null;
+                    this.pendingOrder = null;
+                }
+                this.widgets = incoming;
+                store.lastKnownGood = {
+                    version: SCHEMA_VERSION,
+                    payload: this.widgets.map(function (w) {
+                        return { id: w.id, visible: w.visible, order: w.order };
+                    }),
+                };
+                this.syncSharedState();
+                applyDomOrder(this.widgets);
+                this.announcement = "";
             },
 
             /** 並び順（order）でソートした widget リスト。 */
@@ -660,7 +705,18 @@
                 }
             },
         };
+        activeComponent = component;
+        return component;
     }
+
+    // 他タブが同じキーを書き換えたら、開いているタブの状態・DOM・ヘッダを同期する。
+    // 自分の書込では storage イベントは発火しないため、二重適用は起きない。
+    window.addEventListener("storage", function (event) {
+        if (!event || event.key !== STORAGE_KEY || event.newValue === null || !activeComponent) {
+            return;
+        }
+        activeComponent.syncFromStorage(event.newValue);
+    });
 
     // ヘッダの取得トリガとグリッドの proxy で表示状態を共有する。
     // キーは widget id で、未登録（初期）は表示扱い。
@@ -682,6 +738,23 @@
         return sharedWidgetState[id] !== false;
     }
 
+    /**
+     * trigger widget を非表示にしていても、job が進行中／完了直後はヘッダの
+     * 告知を保持する。Alpine ストア経由で header の x-bind を再評価させる。
+     */
+    function setJobState(state) {
+        if (sharedVisibleProxy && sharedVisibleProxy.state) {
+            sharedVisibleProxy.state.jobState = state;
+        }
+    }
+
+    function jobAnnouncementActive() {
+        var store = window.Alpine && window.Alpine.store
+            ? window.Alpine.store("dashboardWidgets") : null;
+        var state = store && store.state ? store.state.jobState : null;
+        return state === "running" || state === "success" || state === "failed";
+    }
+
     // Alpine は defer で読み込まれるため、登録は alpine:init で行う。
     document.addEventListener("alpine:init", function () {
         if (window.Alpine && window.Alpine.data) {
@@ -691,6 +764,7 @@
             sharedVisibleProxy = window.Alpine.store("dashboardWidgets", {
                 state: sharedWidgetState,
                 visible: isWidgetVisible,
+                jobAnnouncementActive: jobAnnouncementActive,
             });
             // ヘッダの初期描画は grid の x-data より前に行われるため、
             // 保存済み visibility をここで同期してから proxy を確立する。
@@ -714,6 +788,15 @@
             EnvelopeStore: EnvelopeStore,
             isWidgetVisible: isWidgetVisible,
             DEFAULT_WIDGETS: DEFAULT_WIDGETS,
+            jobHelpers: {
+                startPolling: startPolling,
+                stopPolling: stopPolling,
+                currentState: currentState,
+                refreshWidgets: refreshWidgets,
+                announceIfChanged: announceIfChanged,
+                state: job,
+                isTerminal: function (s) { return TERMINAL_STATES.indexOf(s) !== -1; },
+            },
         };
     }
 })();
