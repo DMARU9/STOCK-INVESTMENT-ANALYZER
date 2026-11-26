@@ -1,0 +1,16 @@
+{# 共通ページャ: items/total/limit/offset/next_cursor envelope を想定する。#}
+{# htmx の hx-get 先は呼び出し側が hx-vals 等で指定する（この partial 自身は URL を持たない）。#}
+<nav class="pager" aria-label="結果のページ移動">
+    {% if cursor.offset > 0 %}
+        <button type="button" class="btn btn-sm btn-outline-secondary pager__prev"
+                data-pager-prev
+                data-offset="{{ [0, cursor.offset - cursor.limit] | max }}"
+                aria-label="前のページ">前へ</button>
+    {% endif %}
+    {% if cursor.next_cursor is not none %}
+        <button type="button" class="btn btn-sm btn-outline-secondary pager__next"
+                data-pager-next
+                data-offset="{{ cursor.next_cursor }}"
+                aria-label="次のページ">次へ</button>
+    {% endif %}
+</nav>

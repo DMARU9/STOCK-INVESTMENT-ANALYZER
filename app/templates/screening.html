@@ -1,8 +1,45 @@
 {% extends "base.html" %}
-
 {% block title %}スクリーニング{% endblock %}
-
 {% block content %}
-{# スケルトンのみ。データウィジェットは後続 Story で実装する。 #}
-<section class="screen-placeholder" aria-label="スクリーニング"></section>
+<section class="screening-filters" aria-label="スクリーニング条件">
+    <form class="screening-filters__form" data-screening-form novalidate>
+        <fieldset>
+            <legend>PER</legend>
+            <label>下限 <input type="text" inputmode="decimal" name="per_min" data-filter-input></label>
+            <label>上限 <input type="text" inputmode="decimal" name="per_max" data-filter-input></label>
+        </fieldset>
+        <fieldset>
+            <legend>PBR</legend>
+            <label>下限 <input type="text" inputmode="decimal" name="pbr_min" data-filter-input></label>
+            <label>上限 <input type="text" inputmode="decimal" name="pbr_max" data-filter-input></label>
+        </fieldset>
+        <fieldset>
+            <legend>ROE</legend>
+            <label>下限 <input type="text" inputmode="decimal" name="roe_min" data-filter-input></label>
+        </fieldset>
+        <fieldset>
+            <legend>期間</legend>
+            <label>開始 <input type="date" name="period_from" data-filter-input></label>
+            <label>終了 <input type="date" name="period_to" data-filter-input></label>
+        </fieldset>
+        <button type="button" class="btn btn-primary" data-screening-apply>条件を適用</button>
+        <p class="screening-filters__hint">各入力で Enter を押すと条件が確定します（日本語入力中は確定しません）。</p>
+    </form>
+</section>
+
+<section class="screening-results-container" aria-label="スクリーニング結果">
+    <div id="screening-results" data-screening-container
+         hx-get="/fragments/screening/results"
+         hx-trigger="load, screening:filter from:body"
+         hx-target="this" hx-swap="innerHTML"
+         hx-vals="js:window.screeningQuery ? window.screeningQuery() : {}"
+         aria-busy="false"
+         hx-on::before-swap="if (event.detail.xhr && event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; }"
+         hx-on::after-swap="if (typeof window.focusScreeningCount === 'function') { window.focusScreeningCount(); }">
+    </div>
+</section>
+{% endblock %}
+
+{% block screen_scripts %}
+<script src="/static/js/screening.js" defer></script>
 {% endblock %}

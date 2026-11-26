@@ -82,6 +82,17 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
             # 銀行関連の売上高は以下の固有タグ
             "jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults",
         ],
+        # ROE 算出用の当期純利益（Story 3.1）
+        "net_income": [
+            "jppfs_cor:NetIncomeLoss",
+            "jpcrp_cor:NetIncomeLossSummaryOfBusinessResults",
+            "jppfs_cor:ProfitLoss",
+        ],
+        # ROE の分母。貸借対照表パーサと同じタグを共有する（Story 3.1）。
+        "shareholders_equity": [
+            "jppfs_cor:ShareholdersEquity",
+            "jpcrp_cor:ShareholdersEquitySummaryOfBusinessResults",
+        ],
     }
 
     def parse_root(self, root: etree._Element, parsed_xbrl: Any) -> Dict[str, Any]:
@@ -154,6 +165,10 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
         eps = self.extract_eps(parsed_xbrl, root, contexts)
         operating_income = self.extract_operating_income(parsed_xbrl, root, contexts)
         net_sales = self.extract_net_sales(parsed_xbrl, root, contexts)
+        net_income = self.extract_net_income(parsed_xbrl, root, contexts)
+        shareholders_equity = self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS.get("shareholders_equity", []), contexts
+        )
         consolidation = self.determine_consolidation(root, contexts)
         period_end = self.get_period_end_date(root, contexts)
 
@@ -179,6 +194,8 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
             "eps": eps,
             "net_sales": net_sales,
             "operating_income": operating_income,
+            "net_income": net_income,
+            "shareholders_equity": shareholders_equity,
             "period_end": period_end,
             "period_end_date": period_end_date,
             "consolidation": consolidation,
@@ -196,6 +213,14 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
         """営業利益（または営業活動によるキャッシュフロー等の近い指標）を抽出して返す."""
         return self.extract_numeric_from_xbrl(
             parsed_xbrl, self.XBRL_TAGS.get("operating_income", []), contexts
+        )
+
+    def extract_net_income(
+        self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
+    ) -> Optional[float]:
+        """当期純利益を抽出して返す（ROE 算出用、未検出なら None）。"""
+        return self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS.get("net_income", []), contexts
         )
 
     def extract_net_sales(

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import pytest
 from lxml import etree
 
 from app.services.data_synchronization.market_data.edinet.profit_and_loss.parser import (
@@ -86,8 +87,51 @@ def test_single_year_parse_basic():
     # フォーマットは年別辞書形式（eps, operating_income, period_end, consolidation）
     assert "eps" in result
     assert "operating_income" in result
+    assert "net_income" in result
+    assert "shareholders_equity" in result
     assert "period_end" in result
     assert "consolidation" in result
+
+
+def test_roe_operands_flow_from_parser_to_converter():
+    """Story 3.1: parser が抽出した net_income/equity が ROE 算出に使われる."""
+    from decimal import Decimal
+
+    from app.services.data_synchronization.market_data.edinet.profit_and_loss.converter import (
+        EdinetProfitAndLossConverter,
+    )
+
+    class _DummyParsedXbrl:
+        def get_data_by_context_ref(self, tag, ctx):
+            class _Value:
+                def get_value(self):
+                    return {
+                        "jppfs_cor:NetIncomeLoss": "100",
+                        "jppfs_cor:ShareholdersEquity": "800",
+                    }.get(tag)
+
+            return (
+                [_Value()]
+                if tag in ("jppfs_cor:NetIncomeLoss", "jppfs_cor:ShareholdersEquity")
+                else []
+            )
+
+    parsed = EdinetProfitAndLossParser().parse_single_year(
+        _DummyParsedXbrl(), _make_sample_root(), ["CurrentYearDuration"], "current"
+    )
+    assert parsed["net_income"] == pytest.approx(100.0)
+    assert parsed["shareholders_equity"] == pytest.approx(800.0)
+
+    model = EdinetProfitAndLossConverter().to_pydantic(
+        {
+            "doc_id": "D5",
+            "sec_code": "0004",
+            "submission_date": "2025-06-30",
+            "period_end_date": "2025-03-31",
+            **parsed,
+        }
+    )
+    assert model.roe == pytest.approx(Decimal("12.5"))
 
 
 def test_get_all_available_contexts():

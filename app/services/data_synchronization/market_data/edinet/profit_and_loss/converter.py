@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, List, Optional
 
 from app.schemas.market_data.edinet import EdinetProfitAndLossCreate
 from app.services.data_synchronization._core.converters.edinet_base_converter import (
@@ -39,6 +40,33 @@ class EdinetProfitAndLossConverter(EdinetBaseConverter[EdinetProfitAndLossCreate
         """
         return super().to_pydantic(data)
 
+    @staticmethod
+    def _compute_roe(data: Dict[str, Any]) -> Optional[Decimal]:
+        """``net_income / shareholders_equity`` から ROE を算出する（Story 3.1）.
+
+        分母が欠損または 0 の場合は None（欠損を 0 で埋めない）。
+        すでに ``roe`` が渡された場合はその値を尊重する。
+        """
+        supplied = data.get("roe")
+        if supplied is not None:
+            try:
+                number = Decimal(str(supplied))
+            except (InvalidOperation, ValueError, TypeError):
+                return None
+            return number if number.is_finite() else None
+        net_income = data.get("net_income")
+        equity = data.get("shareholders_equity")
+        if net_income is None or equity is None:
+            return None
+        try:
+            numerator = Decimal(str(net_income))
+            denominator = Decimal(str(equity))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+        if not numerator.is_finite() or not denominator.is_finite() or denominator == 0:
+            return None
+        return numerator / denominator * Decimal("100")
+
     def _normalize_fields(self, data: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "report_type": "annual",
@@ -47,6 +75,7 @@ class EdinetProfitAndLossConverter(EdinetBaseConverter[EdinetProfitAndLossCreate
             "net_sales": self.to_decimal(data.get("net_sales"))
             or self.to_decimal(data.get("sales")),
             "eps": self.to_decimal(data.get("eps")),
+            "roe": self._compute_roe(data),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
             "is_consolidated": data.get("is_consolidated"),
@@ -76,6 +105,7 @@ class EdinetProfitAndLossConverter(EdinetBaseConverter[EdinetProfitAndLossCreate
             "net_sales": getattr(model, "net_sales", None),
             "operating_income": model.operating_income,
             "eps": model.eps,
+            "roe": getattr(model, "roe", None),
             "candidate_contexts": model.candidate_contexts,
             "candidate_keys": model.candidate_keys,
             "is_consolidated": model.is_consolidated,

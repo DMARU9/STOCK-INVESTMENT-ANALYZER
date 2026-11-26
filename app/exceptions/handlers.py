@@ -5,6 +5,7 @@ FastAPIアプリケーション全体の例外処理を統一するハンドラ�
 """
 
 import logging
+import math
 import traceback
 from datetime import datetime, timezone
 from typing import Any
@@ -382,12 +383,16 @@ async def validation_exception_handler(request: Request, exc: Exception) -> Resp
     validation_errors = []
     for error in exc.errors():
         field = ".".join(str(loc) for loc in error["loc"])
+        input_value = error.get("input")
+        # NaN / Infinity は JSON 非準拠のため文字列化してから envelope に載せる。
+        if isinstance(input_value, float) and not math.isfinite(input_value):
+            input_value = str(input_value)
         validation_errors.append(
             {
                 "field": field,
                 "message": error["msg"],
                 "type": error["type"],
-                "input": error.get("input"),
+                "input": input_value,
             }
         )
 

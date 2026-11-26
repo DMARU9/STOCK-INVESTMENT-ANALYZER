@@ -8,16 +8,20 @@ Story 1.2 ではエラー契約の確立が目的のため、成功時はダミ�
 """
 
 from datetime import datetime, timezone
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse
+from pydantic import ValidationError
 
 from app.api.dependencies.auth import get_current_active_user
 from app.api.dependencies.services import (
     get_fundamental_view_service,
     get_latest_stocks_refresh_service,
     get_portfolio_valuation_service,
+    get_screening_query_service,
     get_stock_master_service,
 )
 from app.exceptions.base import AppException
@@ -31,7 +35,9 @@ from app.services.portfolio import (
     PortfolioValuationService,
     get_dashboard_freshness,
 )
+from app.schemas.screening import MAX_PAGE_SIZE, ScreeningCondition
 from app.services.query.fundamental_view_service import FundamentalViewService
+from app.services.screening.screening_query_service import ScreeningQueryService
 from app.templates_config import templates
 from app.utils.config import get_settings
 
@@ -320,4 +326,62 @@ async def stock_detail_fundamentals(
         request,
         "partials/stock_detail/fundamentals.html",
         {"result": result, "symbols": selected},
+    )
+
+
+@router.get("/screening/results", response_class=HTMLResponse)
+async def screening_results(
+    request: Request,
+    per_min: Optional[float] = None,
+    per_max: Optional[float] = None,
+    pbr_min: Optional[float] = None,
+    pbr_max: Optional[float] = None,
+    roe_min: Optional[float] = None,
+    period_from: Optional[str] = None,
+    period_to: Optional[str] = None,
+    limit: int = MAX_PAGE_SIZE,
+    offset: int = 0,
+    service: ScreeningQueryService = Depends(get_screening_query_service),
+) -> HTMLResponse:
+    """スクリーニング結果テーブルを ``text/html`` で描画する（Story 3.1）.
+
+    条件は DTO を経由して Repository の SQL 式で適用され、結果件数は
+    envelope の ``total`` を表示する。失敗は共有ハンドラへ委ね、
+    ``partials/error.html`` を描画する。
+    """
+    try:
+        condition = ScreeningCondition(
+            per_min=per_min,
+            per_max=per_max,
+            pbr_min=pbr_min,
+            pbr_max=pbr_max,
+            roe_min=roe_min,
+            period_from=period_from,
+            period_to=period_to,
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    try:
+        result = await service.run(
+            condition,
+            limit=max(1, min(limit, MAX_PAGE_SIZE)),
+            offset=max(0, offset),
+        )
+    except Exception as exc:
+        raise AppException(
+            message="スクリーニング結果の取得に失敗しました。",
+            error_code="SCREENING_UNAVAILABLE",
+            status_code=503,
+            context={"original_error": exc},
+        ) from exc
+    return _render(
+        request,
+        "partials/screening/results.html",
+        {
+            "result": result,
+            "condition": condition,
+            "conditions_display": condition.describe(),
+            "cursor": result,
+            "query_params": request.url.query,
+        },
     )

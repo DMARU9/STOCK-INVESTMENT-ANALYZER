@@ -525,3 +525,25 @@ def test_chart_vendor_branch_for_e2e(client: TestClient, monkeypatch):
     assert vendor in srcs
     assert CHART_CDN_URL not in srcs
     assert srcs.index(vendor) < srcs.index("/static/js/chart.js")
+
+
+def test_screening_page_renders_filters_and_result_container(client: TestClient):
+    """Story 3.1: /screener がフィルタ欄と結果コンテナを実際に描画する."""
+    doc = html.fromstring(client.get("/screener").text)
+    main = doc.xpath("//main[contains(@class, 'screen-content')]")[0]
+    form = main.xpath(".//*[@data-screening-form]")
+    assert len(form) == 1
+    for field in (
+        "per_min",
+        "per_max",
+        "pbr_min",
+        "pbr_max",
+        "roe_min",
+        "period_from",
+        "period_to",
+    ):
+        assert len(form[0].xpath(f".//*[@name='{field}']")) == 1
+    container = main.xpath(".//*[@data-screening-container]")
+    assert len(container) == 1
+    assert container[0].get("hx-get") == "/fragments/screening/results"
+    assert "/static/js/screening.js" in [s.get("src") for s in doc.xpath("//script[@src]")]

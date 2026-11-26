@@ -29,6 +29,8 @@ class EdinetProfitAndLossBase(BaseModel):
     net_sales: Optional[Decimal] = Field(None, description="売上高")
     operating_income: Optional[Decimal] = Field(None, description="営業利益")
     eps: Optional[Decimal] = Field(None, description="1株当たり当期純利益（円）")
+    # Story 3.1: 取り込み時に net_income / shareholders_equity から算出された ROE。
+    roe: Optional[Decimal] = Field(None, description="自己資本利益率（ROE）")
 
     candidate_contexts: Optional[str] = Field(
         None, description="解析で使用された context", max_length=50
@@ -43,7 +45,7 @@ class EdinetProfitAndLossBase(BaseModel):
             return None
         return v.strip()
 
-    @field_validator("net_sales", "operating_income", "eps", mode="before")
+    @field_validator("net_sales", "operating_income", "eps", "roe", mode="before")
     @classmethod
     def _to_decimal(cls, v):
         if v is None:

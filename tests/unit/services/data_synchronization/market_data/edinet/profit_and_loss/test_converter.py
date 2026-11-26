@@ -67,3 +67,38 @@ def test_from_dataframe_not_implemented():
     conv = EdinetProfitAndLossConverter()
     with pytest.raises(NotImplementedError):
         conv.from_dataframe(None)
+
+
+def test_roe_is_computed_from_net_income_and_equity():
+    """Story 3.1: 取り込み時に ROE を算出し DTO に保持する。"""
+    data = {
+        "doc_id": "D3",
+        "sec_code": "0002",
+        "submission_date": "2025-06-30",
+        "period_end_date": "2025-03-31",
+        "net_income": "100",
+        "shareholders_equity": "800",
+    }
+    model = EdinetProfitAndLossConverter().to_pydantic(data)
+    assert model.roe == pytest.approx(Decimal("12.5"))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"net_income": "100", "shareholders_equity": "0"},
+        {"net_income": "100"},
+        {"net_income": "nan", "shareholders_equity": "800"},
+    ],
+)
+def test_roe_is_none_when_denominator_missing(data):
+    """分母欠損・0 は欠損として保持する（0 埋めしない）。"""
+    payload = {
+        "doc_id": "D4",
+        "sec_code": "0003",
+        "submission_date": "2025-06-30",
+        "period_end_date": "2025-03-31",
+        **data,
+    }
+    model = EdinetProfitAndLossConverter().to_pydantic(payload)
+    assert model.roe is None

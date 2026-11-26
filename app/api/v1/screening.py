@@ -9,17 +9,30 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.dependencies.services import get_screening_service
+from app.api.dependencies.auth import get_current_active_user
+from app.api.dependencies.services import (
+    get_screening_query_service,
+    get_screening_service,
+)
 from app.models.market_data.edinet.edinet_cash_flow_statement import EdinetCashFlowStatement
 from app.models.market_data.edinet.edinet_document import EdinetDocument
 from app.models.market_data.edinet.edinet_profit_and_loss import EdinetProfitAndLoss
 from app.models.market_data.edinet.edinet_stock_dividend import EdinetStockDividend
 from app.repositories.screening import ScreeningResultRepository
+from app.schemas.screening import (
+    MAX_PAGE_SIZE,
+    ScreeningCondition,
+    ScreeningRunResponse,
+)
+from app.services.screening.screening_query_service import ScreeningQueryService
 from app.services.screening.screening_service import ScreeningService
+from app.utils.config import get_settings
 from app.utils.database import get_engine
 from app.utils.logger import get_logger
 
@@ -145,11 +158,86 @@ class DbFinancialQueryAdapter:
         ]
 
 
-@router.post("/run")
+def _condition_from_params(
+    per_min: Optional[float],
+    per_max: Optional[float],
+    pbr_min: Optional[float],
+    pbr_max: Optional[float],
+    roe_min: Optional[float],
+    period_from: Optional[str],
+    period_to: Optional[str],
+) -> ScreeningCondition:
+    """クエリパラメータから条件 DTO を構築する（検証は DTO 側）。"""
+    return ScreeningCondition(
+        per_min=per_min,
+        per_max=per_max,
+        pbr_min=pbr_min,
+        pbr_max=pbr_max,
+        roe_min=roe_min,
+        period_from=period_from,
+        period_to=period_to,
+    )
+
+
+def _has_filter_params(
+    per_min: Optional[float],
+    per_max: Optional[float],
+    pbr_min: Optional[float],
+    pbr_max: Optional[float],
+    roe_min: Optional[float],
+    period_from: Optional[str],
+    period_to: Optional[str],
+    limit: Optional[int],
+    offset: Optional[int],
+) -> bool:
+    """新規の条件／ページングパラメータが1つでも指定されたか判定する。"""
+    return any(
+        value is not None
+        for value in (
+            per_min,
+            per_max,
+            pbr_min,
+            pbr_max,
+            roe_min,
+            period_from,
+            period_to,
+            limit,
+            offset,
+        )
+    )
+
+
+@router.post("/filter", response_model=ScreeningRunResponse)
+async def filter_screening(
+    condition: ScreeningCondition,
+    limit: int = Query(default=MAX_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    offset: int = Query(default=0, ge=0),
+    current_user=Depends(get_current_active_user),
+    query_service: ScreeningQueryService = Depends(get_screening_query_service),
+) -> ScreeningRunResponse:
+    """Story 3.1: 条件・ページングを SQL 側で適用した一覧 envelope を返す.
+
+    ``limit`` は必須、上限 100。``offset`` 方式固定で暗黙の 100 件切り詰めは
+    行わない。JWT 必須。
+    """
+    return await query_service.run(condition, limit=limit, offset=offset)
+
+
+@router.post("/run", response_model=dict)
 async def run_screening(
     sec_codes: Optional[list[str]] = None,
     evaluation_date: Optional[str] = None,
+    per_min: Optional[float] = None,
+    per_max: Optional[float] = None,
+    pbr_min: Optional[float] = None,
+    pbr_max: Optional[float] = None,
+    roe_min: Optional[float] = None,
+    period_from: Optional[str] = None,
+    period_to: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
     screening_service: ScreeningService = Depends(get_screening_service),
+    query_service: ScreeningQueryService = Depends(get_screening_query_service),
 ) -> dict:
     """業種別ストラテジーを用いてスクリーニングを実行。
 
@@ -177,6 +265,36 @@ async def run_screening(
             - `screening_results`
     """
     try:
+        if _has_filter_params(
+            per_min,
+            per_max,
+            pbr_min,
+            pbr_max,
+            roe_min,
+            period_from,
+            period_to,
+            limit,
+            offset,
+        ):
+            # 新規 Path: 条件はすべて Repository の SQL 式中で適用する。
+            # limit / offset は offset 方式の必須パラメータ（上限 100）。
+            if limit is None or offset is None or not 1 <= limit <= MAX_PAGE_SIZE or offset < 0:
+                raise HTTPException(status_code=400, detail="limit and offset are required")
+            try:
+                condition = _condition_from_params(
+                    per_min,
+                    per_max,
+                    pbr_min,
+                    pbr_max,
+                    roe_min,
+                    period_from,
+                    period_to,
+                )
+            except ValidationError as exc:
+                raise RequestValidationError(exc.errors()) from exc
+            envelope = await query_service.run(condition, limit=limit, offset=offset)
+            return envelope.model_dump()
+
         if evaluation_date is None:
             eval_date = datetime.now().date()
         else:
@@ -194,14 +312,13 @@ async def run_screening(
 
         async with maker() as session:
             repo = ScreeningResultRepository(session=session)
-            screening_results = await repo.list()
-            # 評価年でフィルタリング
+            # 評価年は SQL の WHERE 句で絞り込む（Python 後フィルタ禁止）。
             target_year = eval_date.year
-            filtered_results = [
-                r
-                for r in screening_results
-                if hasattr(r, "evaluation_year") and r.evaluation_year == target_year
-            ]
+            screening_results = await repo.list(
+                evaluation_year=target_year,
+                limit=get_settings().MAX_RECENT_LIMIT,
+            )
+            filtered_results = screening_results
 
             # モデルオブジェクトを辞書に変換
             results_as_dict = [
@@ -228,6 +345,9 @@ async def run_screening(
             "result": results_as_dict,
             "evaluation_year": target_year,
         }
+    except (HTTPException, RequestValidationError):
+        # 条件付き経路の 400 / validation エラーは共有ハンドラへ委ね、500 へ変換しない。
+        raise
     except Exception as e:
         logger.error("Screening failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e)) from e

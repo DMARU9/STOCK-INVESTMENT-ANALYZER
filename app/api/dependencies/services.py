@@ -20,6 +20,7 @@ from app.api.dependencies.repositories import (
     get_portfolio_repository,
 )
 from app.repositories.latest_stocks_repository import LatestStocksRepository
+from app.repositories.screening import ScreeningResultRepository
 from app.repositories.market_data.edinet import (
     EdinetBalanceSheetRepository,
     EdinetDividendMetricsRepository,
@@ -104,6 +105,7 @@ from app.services.data_synchronization.views.latest_stocks.refresh import Latest
 from app.services.data_synchronization.views.latest_stocks.service import LatestStocksService
 from app.services.market_data.nikkei225 import Nikkei225ComponentsService
 from app.services.portfolio import PortfolioValuationService
+from app.services.screening.screening_query_service import ScreeningQueryService
 from app.utils.database import get_db, get_engine
 
 # Alias for profit-and-loss file manager (kept for backward compatibility)
@@ -608,6 +610,16 @@ def get_screening_service(request: Request) -> Any:
         msg = "ScreeningService not initialized. Ensure Lifespan startup completed successfully."
         raise RuntimeError(msg)
     return screening_service
+
+
+def get_screening_query_service(
+    db: AsyncSession = Depends(get_db),
+) -> ScreeningQueryService:
+    """Story 3.1: 条件 DTO を Repository に渡す読み取り Service を提供する.
+
+    Lifespan に依存せず、リクエストスコープの DB セッションを Repository へ渡す。
+    """
+    return ScreeningQueryService(repository=ScreeningResultRepository(session=db))
 
 
 # DividendYieldHistory Service プロバイダー
