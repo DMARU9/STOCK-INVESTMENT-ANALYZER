@@ -29,7 +29,7 @@ class DummyService:
         return self._fetch_results
 
     async def fetch_and_save_for_all_jpx(
-        self, *, timeframe, market=None, batch_size=100, period=None
+        self, *, timeframe, market=None, batch_size=100, period=None, start=None, end=None
     ):
         """JPX一括フェッチのモック実装."""
         return self._summary
@@ -158,6 +158,46 @@ async def test_execute_jpx_batch_maps_summary():
     assert resp.total == 10
     assert resp.success == 8
     assert resp.failed == 2
+
+
+def test_batch_request_accepts_backfill_range():
+    """start/end を指定したバックフィルリクエストが受け付けられること."""
+    req = sp_mod.BatchRequest(timeframe="1d", start="2026-04-19", end="2026-12-10")
+    assert req.start == datetime(2026, 4, 19)
+    assert req.end == datetime(2026, 12, 10)
+
+
+def test_batch_request_rejects_period_with_range():
+    """period と start/end の同時指定が拒否されること."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        sp_mod.BatchRequest(timeframe="1d", period="7d", start="2026-04-19")
+
+
+def test_batch_request_rejects_reversed_range():
+    """start > end が拒否されること."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        sp_mod.BatchRequest(timeframe="1d", start="2026-12-10", end="2026-04-19")
+
+
+@pytest.mark.asyncio
+async def test_execute_jpx_batch_passes_range_to_service():
+    """start/end がサービスまで渡ること."""
+    received = {}
+
+    class RangeService(DummyService):
+        async def fetch_and_save_for_all_jpx(self, **kwargs):
+            received.update(kwargs)
+            return {"total": 0, "success": 0, "failed": 0, "errors": [], "elapsed_time": 0.0}
+
+    req = sp_mod.BatchRequest(timeframe="1h", start="2026-01-01", end="2026-02-01")
+    await sp_mod.execute_jpx_batch(req=req, service=RangeService())
+
+    assert received["start"] == datetime(2026, 1, 1)
+    assert received["end"] == datetime(2026, 2, 1)
 
 
 @pytest.mark.asyncio

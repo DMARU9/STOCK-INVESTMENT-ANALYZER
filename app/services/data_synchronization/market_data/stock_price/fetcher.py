@@ -11,7 +11,8 @@ Notes:
 
 import asyncio
 import re
-from typing import Dict, List, Optional
+from datetime import date, datetime, timedelta
+from typing import Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 import yfinance as yf
@@ -25,6 +26,15 @@ from app.utils.config import get_settings
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# yfinance / Yahoo Finance が 1h（時間足）を返す上限（実測 2026-12-11）。
+# それより古い start を含めると 1h は空の DataFrame が返る。
+# Yahoo 側は「要求レンジ全体が直近730日以内」であることを要求するため、
+# start だけでなく end も直近側に寄せる必要がある（遡及取得では start を丸める）。
+YFINANCE_1H_MAX_LOOKBACK_DAYS = 730
+
+# yfinance の history() は日付文字列を受け付ける（時刻は無視される）。
+DateLike = Union[date, datetime, str]
 
 
 class TimeframeMapping:
@@ -96,6 +106,8 @@ class StockPriceFetcher(RetryMixin):
         symbols: List[str],
         timeframe: str = "1d",
         period: Optional[str] = None,
+        start: Optional[DateLike] = None,
+        end: Optional[DateLike] = None,
     ) -> Dict[str, List[StockData]]:
         """
         複数銘柄を一括でダウンロードして非同期に扱います.
@@ -108,21 +120,26 @@ class StockPriceFetcher(RetryMixin):
         Args:
             symbols: 銘柄コードのリスト
             timeframe: タイムフレーム
+            period: yfinance の period（start/end と同時指定はできない）
+            start: 取得開始日（遡及取得用、含む）
+            end: 取得終了日（遡及取得用、含む）
 
         Returns:
             Dict[str, List[StockData]]: 銘柄コードをキーとした株価データ辞書
 
         Raises:
-            ValueError: パラメータが不正な場合
+            FieldValidationError: パラメータが不正な場合
         """
         if not symbols or not isinstance(symbols, list):
             raise FieldValidationError(message="Symbols must be a non-empty list")
+        if period and (start or end):
+            raise FieldValidationError(message="period cannot be combined with start/end")
 
         # fetch_batch は複数銘柄一括取得の責務を持つため、
         # 一括最適化処理である内部メソッド `_fetch_multi_symbol` に
         # 委譲して一元化する。
         return await self._retry_async(
-            lambda: self._fetch_multi_symbol(symbols, timeframe, period),
+            lambda: self._fetch_multi_symbol(symbols, timeframe, period, start, end),
             "fetch_batch",
         )
 
@@ -131,6 +148,8 @@ class StockPriceFetcher(RetryMixin):
         symbols: List[str],
         timeframe: str = "1d",
         period: Optional[str] = None,
+        start: Optional[DateLike] = None,
+        end: Optional[DateLike] = None,
     ) -> Dict[str, List[StockData]]:
         """
         内部用: 複数銘柄を yfinance の一括ダウンロードで取得する実装.
@@ -145,6 +164,10 @@ class StockPriceFetcher(RetryMixin):
             interval = TimeframeMapping.get_yfinance_interval(timeframe)
         except FieldValidationError as e:
             raise FieldValidationError(message=f"Invalid timeframe: {timeframe}") from e
+
+        range_kwargs: Dict[str, str] = {}
+        if start is not None or end is not None:
+            range_kwargs = self._build_range_kwargs(timeframe, start, end)
 
         yf_symbols: List[str] = []
         yf_to_orig: Dict[str, str] = {}
@@ -175,7 +198,17 @@ class StockPriceFetcher(RetryMixin):
                 else:
                     effective_period = period
 
-                if effective_period:
+                if range_kwargs:
+                    hist = await loop.run_in_executor(
+                        None,
+                        lambda: tickers_obj.history(
+                            interval=interval,
+                            prepost=False,
+                            actions=False,
+                            **range_kwargs,
+                        ),
+                    )
+                elif effective_period:
                     hist = await loop.run_in_executor(
                         None,
                         lambda: tickers_obj.history(
@@ -197,18 +230,21 @@ class StockPriceFetcher(RetryMixin):
 
                 if hist.empty:
                     logger.warning("No data found for requested symbols (initial)")
-                    try:
-                        hist = await loop.run_in_executor(
-                            None,
-                            lambda: tickers_obj.history(
-                                period="5y",
-                                interval=interval,
-                                prepost=False,
-                                actions=False,
-                            ),
-                        )
-                    except Exception:
-                        logger.debug("Fallback fetch failed for multi-symbol request")
+                    # 明示的な期間指定（遡及取得）では、フォールバックで範囲外の
+                    # データを取ってしまわないよう period 指定の再取得は行わない。
+                    if not range_kwargs:
+                        try:
+                            hist = await loop.run_in_executor(
+                                None,
+                                lambda: tickers_obj.history(
+                                    period="5y",
+                                    interval=interval,
+                                    prepost=False,
+                                    actions=False,
+                                ),
+                            )
+                        except Exception:
+                            logger.debug("Fallback fetch failed for multi-symbol request")
 
                     if hist.empty:
                         return {s: [] for s in symbols}
@@ -245,6 +281,58 @@ class StockPriceFetcher(RetryMixin):
                 msg = "Failed to fetch multiple symbols due to an internal error."
                 logger.exception(msg)
                 raise YahooFinanceError(message=msg) from e
+
+    @staticmethod
+    def _to_date_str(value: DateLike) -> str:
+        """date/datetime/文字列を yfinance が受け付ける YYYY-MM-DD に正規化する."""
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value)
+
+    def _build_range_kwargs(
+        self,
+        timeframe: str,
+        start: Optional[DateLike],
+        end: Optional[DateLike],
+    ) -> Dict[str, str]:
+        """start/end から yfinance 用の取得レンジ引数を組み立てる.
+
+        1h は Yahoo 側の制約で「要求レンジ全体が直近730日以内」である必要がある。
+        古い start をそのまま渡すと 1h は空の DataFrame になるため、
+        start を制限値まで丸め、丸めた場合は警告ログを出す。1d には制限がない。
+
+        Raises:
+            FieldValidationError: start が end より後の場合
+        """
+        start_str = self._to_date_str(start) if start is not None else None
+        end_str = self._to_date_str(end) if end is not None else None
+
+        if start_str and end_str and start_str > end_str:
+            raise FieldValidationError(
+                message=f"start ({start_str}) must not be after end ({end_str})"
+            )
+
+        if timeframe == "1h":
+            today = datetime.now().date()
+            earliest = (today - timedelta(days=YFINANCE_1H_MAX_LOOKBACK_DAYS)).isoformat()
+            if start_str is None or start_str < earliest:
+                logger.warning(
+                    "1h backfill start clamped to %s (requested start=%s); "
+                    "Yahoo Finance only serves 1h within the last %d days",
+                    earliest,
+                    start_str,
+                    YFINANCE_1H_MAX_LOOKBACK_DAYS,
+                )
+                start_str = earliest
+
+        kwargs: Dict[str, str] = {}
+        if start_str:
+            kwargs["start"] = start_str
+        if end_str:
+            kwargs["end"] = end_str
+        return kwargs
 
     def _parse_yfinance_data(self, data: pd.DataFrame, symbol: str) -> List[StockData]:
         """

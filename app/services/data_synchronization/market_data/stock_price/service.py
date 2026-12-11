@@ -9,7 +9,7 @@ Notes:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, NamedTuple, Optional, cast
 
@@ -146,6 +146,8 @@ class StockPriceService:
         symbols: List[str],
         timeframe: str,
         period: Optional[str] = None,
+        start: Optional[datetime] = None,
+        end: Optional[datetime] = None,
     ) -> List[StockPriceServiceResult]:
         """
         複数銘柄の株価データを順次で取得・保存.
@@ -153,6 +155,9 @@ class StockPriceService:
         Args:
             symbols: 銘柄コードリスト
             timeframe: タイムフレーム
+            period: yfinance の period（start/end と同時指定不可）
+            start: 取得開始日時（遡及取得用）
+            end: 取得終了日時（遡及取得用）
 
         Returns:
             List[StockPriceServiceResult]: 各銘柄の処理結果
@@ -183,7 +188,11 @@ class StockPriceService:
                 # 一度にまとめて取得
                 fetch_start_time = perf_counter()
                 batch_results = await self.fetcher.fetch_batch(
-                    symbols=symbols_list, timeframe=timeframe, period=period
+                    symbols=symbols_list,
+                    timeframe=timeframe,
+                    period=period,
+                    start=start,
+                    end=end,
                 )
                 fetch_end_time = perf_counter()
 
@@ -393,6 +402,8 @@ class StockPriceService:
         batch_size: int = 100,
         progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
         period: Optional[str] = None,
+        start: Optional[datetime] = None,
+        end: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """
         JPX全銘柄を対象に一括で株価データを収集する.
@@ -402,6 +413,9 @@ class StockPriceService:
             market: 市場フィルタ（省略可）
             batch_size: バッチ内の銘柄数
             progress_callback: 進捗コールバック（辞書を受け取る）
+            period: yfinance の period（start/end と同時指定不可）
+            start: 取得開始日時（遡及取得用）
+            end: 取得終了日時（遡及取得用）
 
         Returns:
             処理サマリ辞書
@@ -429,7 +443,9 @@ class StockPriceService:
             batch = symbols[i : i + batch_size]
 
             try:
-                results = await self.fetch_and_save(batch, timeframe=timeframe, period=period)
+                results = await self.fetch_and_save(
+                    batch, timeframe=timeframe, period=period, start=start, end=end
+                )
             except Exception as exc:
                 logger.exception("Batch processing failed for symbols %s", batch)
                 for s in batch:
@@ -466,6 +482,67 @@ class StockPriceService:
             "errors": errors,
             "elapsed_time": elapsed,
         }
+
+    async def backfill_for_all_jpx(
+        self,
+        timeframe: str,
+        start: datetime,
+        end: Optional[datetime] = None,
+        market: Optional[str] = None,
+        batch_size: int = 50,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> Dict[str, Any]:
+        """指定期間の株価データを全銘柄分遡って取得・保存する（バックフィル）.
+
+        保存は既存の UPSERT 経由のため冪等。途中で失敗した銘柄は errors に残り、
+        同じ期間で再実行すれば続きが埋まる（取得済み範囲は上書き upsert される）。
+
+        1h は Yahoo 側の制約（直近730日）があり、古い start は fetcher 側で
+        丸められる。丸めが起きたかどうかは戻り値の ``start_clamped`` で分かる。
+
+        Args:
+            timeframe: タイムフレーム（1d / 1h）
+            start: 取得開始日時
+            end: 取得終了日時（省略時は現在）
+            market: 市場フィルタ（省略可）
+            batch_size: バッチ内の銘柄数
+            progress_callback: 進捗コールバック
+
+        Returns:
+            処理サマリ辞書（fetch_and_save_for_all_jpx の結果に
+            期間情報を加えたもの）
+        """
+        if timeframe not in TIMEFRAME_REPOSITORY_MAP:
+            raise FieldValidationError(message=f"Invalid timeframe: {timeframe}")
+
+        effective_end = end
+        summary = await self.fetch_and_save_for_all_jpx(
+            timeframe=timeframe,
+            market=market,
+            batch_size=batch_size,
+            progress_callback=progress_callback,
+            start=start,
+            end=effective_end,
+        )
+
+        start_clamped = False
+        if timeframe == "1h":
+            from app.services.data_synchronization.market_data.stock_price.fetcher import (
+                YFINANCE_1H_MAX_LOOKBACK_DAYS,
+            )
+
+            earliest = datetime.now() - timedelta(days=YFINANCE_1H_MAX_LOOKBACK_DAYS)
+            start_clamped = start < earliest
+
+        summary.update(
+            {
+                "timeframe": timeframe,
+                "start": start.isoformat(),
+                "end": effective_end.isoformat() if effective_end else None,
+                "start_clamped": start_clamped,
+            }
+        )
+        return summary
 
     async def get_stock_data(
         self,

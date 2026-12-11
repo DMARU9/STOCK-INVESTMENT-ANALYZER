@@ -5,7 +5,7 @@
 """
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pandas as pd
@@ -14,6 +14,7 @@ import pytest
 from app.exceptions.validation import FieldValidationError
 from app.schemas.market_data.stock_price import StockData
 from app.services.data_synchronization.market_data.stock_price.fetcher import (
+    YFINANCE_1H_MAX_LOOKBACK_DAYS,
     StockPriceFetcher,
     TimeframeMapping,
 )
@@ -70,6 +71,70 @@ class TestStockPriceFetcherUnit:
         """fetch_batch raises FieldValidationError for empty symbol lists."""
         with pytest.raises(FieldValidationError):
             await fetcher.fetch_batch([], timeframe="1d")
+
+    @pytest.mark.asyncio
+    async def test_fetch_batch_rejects_period_with_range(self, fetcher):
+        """period と start/end の同時指定は FieldValidationError."""
+        with pytest.raises(FieldValidationError):
+            await fetcher.fetch_batch(["T"], timeframe="1d", period="7d", start="2026-01-01")
+
+    def test_build_range_kwargs_1d_keeps_old_start(self, fetcher):
+        """1d は制限なく start/end をそのまま渡す."""
+        kwargs = fetcher._build_range_kwargs("1d", date(2020, 1, 1), datetime(2020, 2, 1, 12, 0))
+        assert kwargs == {"start": "2020-01-01", "end": "2020-02-01"}
+
+    def test_build_range_kwargs_1h_clamps_old_start(self, fetcher):
+        """1h は古い start を直近730日に丸める（警告ログ付き）."""
+        with patch(
+            "app.services.data_synchronization.market_data.stock_price.fetcher.logger"
+        ) as mock_logger:
+            kwargs = fetcher._build_range_kwargs("1h", date(2020, 1, 1), None)
+        earliest = datetime.now().date() - timedelta(days=YFINANCE_1H_MAX_LOOKBACK_DAYS)
+        assert kwargs["start"] == earliest.isoformat()
+        mock_logger.warning.assert_called_once()
+
+    def test_build_range_kwargs_1h_recent_start_untouched(self, fetcher):
+        """1h でも直近730日以内の start はそのまま使う."""
+        recent = (datetime.now().date() - timedelta(days=10)).isoformat()
+        kwargs = fetcher._build_range_kwargs("1h", recent, None)
+        assert kwargs["start"] == recent
+
+    def test_build_range_kwargs_rejects_reversed_range(self, fetcher):
+        """start > end は FieldValidationError."""
+        with pytest.raises(FieldValidationError):
+            fetcher._build_range_kwargs("1d", "2026-02-01", "2026-01-01")
+
+    @pytest.mark.asyncio
+    async def test_fetch_batch_with_range_passes_start_end_to_yfinance(self, fetcher):
+        """start/end 指定時は history(start=..., end=...) で呼び、period は渡さない."""
+        with patch(
+            "app.services.data_synchronization.market_data.stock_price.fetcher.yf.Tickers"
+        ) as mock_tickers:
+            inst = mock_tickers.return_value
+            cols = pd.MultiIndex.from_tuples(
+                [
+                    ("Open", "AAPL"),
+                    ("High", "AAPL"),
+                    ("Low", "AAPL"),
+                    ("Close", "AAPL"),
+                    ("Volume", "AAPL"),
+                ]
+            )
+            df = pd.DataFrame(
+                [[100.0, 101.0, 99.0, 100.5, 1000]],
+                index=pd.to_datetime(["2023-01-01"]),
+                columns=cols,
+            )
+            inst.history.return_value = df
+
+            await fetcher.fetch_batch(
+                ["AAPL"], timeframe="1d", start="2026-01-01", end="2026-02-01"
+            )
+
+            _, kwargs = inst.history.call_args
+            assert kwargs["start"] == "2026-01-01"
+            assert kwargs["end"] == "2026-02-01"
+            assert "period" not in kwargs
 
     @pytest.mark.asyncio
     async def test_fetch_batch_delegates_to_internal(self, fetcher):
