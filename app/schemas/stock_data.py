@@ -82,7 +82,7 @@ class StockPriceBatch(BaseModel):
     )
 
     symbol: str = Field(description="銘柄コード")
-    timeframe: str = Field(description="時間軸（1m, 5m, 15m, 1h, 1d, 1wk, 1mo）")
+    timeframe: str = Field(description="時間軸（1h, 1d）")
     data: List[StockPriceCreate] = Field(description="株価データリスト")
 
     @field_validator("timeframe")
@@ -96,7 +96,7 @@ class StockPriceBatch(BaseModel):
         Returns:
             str: 検証済みの時間軸文字列
         """
-        valid_timeframes = ["1m", "5m", "15m", "1h", "1d", "1wk", "1mo"]
+        valid_timeframes = ["1h", "1d"]
         if v not in valid_timeframes:
             raise ValueError(f"無効な時間軸です。有効な値: {valid_timeframes}")
         return v

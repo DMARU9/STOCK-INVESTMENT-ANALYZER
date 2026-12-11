@@ -31,26 +31,14 @@ class TimeframeMapping:
     """タイムフレームマッピング."""
 
     MAPPINGS = {
-        "1m": "1m",  # 1分足
-        "5m": "5m",  # 5分足
-        "15m": "15m",  # 15分足
-        "30m": "30m",  # 30分足
         "1h": "1h",  # 1時間足
         "1d": "1d",  # 1日足
-        "1wk": "1wk",  # 1週足
-        "1mo": "1mo",  # 1月足
     }
 
     # yfinanceのperiodパラメータマッピング
     PERIOD_MAPPINGS = {
-        "1m": "7d",  # period使用せずstart/endを使用
-        "5m": "30d",  # period使用せずstart/endを使用
-        "15m": "30d",  # period使用せずstart/endを使用
-        "30m": "30d",  # period使用せずstart/endを使用
         "1h": "365d",  # period使用せずstart/endを使用
         "1d": "max",  # 全期間
-        "1wk": "max",  # 全期間
-        "1mo": "max",  # 全期間
     }
 
     @classmethod

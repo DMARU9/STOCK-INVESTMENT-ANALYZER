@@ -15,12 +15,6 @@ from app.models import (
     StockMaster,
     Stocks1d,
     Stocks1h,
-    Stocks1m,
-    Stocks1mo,
-    Stocks1wk,
-    Stocks5m,
-    Stocks15m,
-    Stocks30m,
 )
 
 
@@ -31,10 +25,7 @@ def _make_session():
     return Session()
 
 
-@pytest.mark.parametrize(
-    "model",
-    [Stocks1m, Stocks5m, Stocks15m, Stocks30m, Stocks1h],
-)
+@pytest.mark.parametrize("model", [Stocks1h])
 def test_time_based_models_crud(model):
     """時間単位の株価モデルでCRUDが動作することを確認する."""
     session = _make_session()
@@ -68,7 +59,7 @@ def test_time_based_models_crud(model):
         assert q.close == Decimal("10.50")
 
 
-@pytest.mark.parametrize("model", [Stocks1d, Stocks1wk, Stocks1mo])
+@pytest.mark.parametrize("model", [Stocks1d])
 def test_date_based_models_crud(model):
     """日付ベースの株価モデルでCRUDが動作することを確認する."""
     session = _make_session()
@@ -106,14 +97,8 @@ def test_date_based_models_crud(model):
 @pytest.mark.parametrize(
     "model, is_date",
     [
-        (Stocks1m, False),
-        (Stocks5m, False),
-        (Stocks15m, False),
-        (Stocks30m, False),
         (Stocks1h, False),
         (Stocks1d, True),
-        (Stocks1wk, True),
-        (Stocks1mo, True),
     ],
 )
 def test_unique_constraint_per_model(model, is_date):

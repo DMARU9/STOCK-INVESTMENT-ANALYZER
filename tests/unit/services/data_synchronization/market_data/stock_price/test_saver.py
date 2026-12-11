@@ -30,14 +30,8 @@ class TestStockPriceSaver:
         factories = {
             k: (lambda session, _k=k: make_mock_repo())
             for k in [
-                "1m",
-                "5m",
-                "15m",
-                "30m",
                 "1h",
                 "1d",
-                "1wk",
-                "1mo",
             ]
         }
         with patch.dict(
@@ -59,7 +53,7 @@ class TestStockPriceSaver:
 
     def test_init_creates_repositories(self, saver):
         """Initialization creates repository entries for expected timeframes."""
-        expected = ["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]
+        expected = ["1h", "1d"]
         for k in expected:
             assert k in saver.repositories
 

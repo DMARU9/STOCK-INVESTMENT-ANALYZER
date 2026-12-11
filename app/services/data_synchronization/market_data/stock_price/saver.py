@@ -17,12 +17,6 @@ from app.exceptions.validation import FieldValidationError
 from app.repositories.market_data.stock_price import (
     StockData1dRepository,
     StockData1hRepository,
-    StockData1moRepository,
-    StockData1mRepository,
-    StockData1wkRepository,
-    StockData5mRepository,
-    StockData15mRepository,
-    StockData30mRepository,
     StockDataRepository,
 )
 from app.services.data_synchronization._core.savers.bulk_saver_mixin import BulkSaverMixin
@@ -46,14 +40,8 @@ class StockPriceSaver(BulkSaverMixin[Dict[str, Any]]):
 
     # タイムフレームとRepositoryクラスのマッピング
     TIMEFRAME_REPOSITORIES: Dict[str, Callable[[AsyncSession], StockDataRepository]] = {
-        "1m": StockData1mRepository,
-        "5m": StockData5mRepository,
-        "15m": StockData15mRepository,
-        "30m": StockData30mRepository,
         "1h": StockData1hRepository,
         "1d": StockData1dRepository,
-        "1wk": StockData1wkRepository,
-        "1mo": StockData1moRepository,
     }
 
     # DataFrameの必須カラム

@@ -19,29 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions.database import StockDataError
 from app.exceptions.validation import FieldValidationError
-from app.models.market_data.stock_price import (
-    Stocks1d,
-    Stocks1h,
-    Stocks1m,
-    Stocks1mo,
-    Stocks1wk,
-    Stocks5m,
-    Stocks15m,
-    Stocks30m,
-)
+from app.models.market_data.stock_price import Stocks1d, Stocks1h
 from app.repositories.core.base import BaseRepository
 
 # すべての株価データモデルの型
-StockDataModel = Union[
-    Stocks1m,
-    Stocks5m,
-    Stocks15m,
-    Stocks30m,
-    Stocks1h,
-    Stocks1d,
-    Stocks1wk,
-    Stocks1mo,
-]
+StockDataModel = Union[Stocks1h, Stocks1d]
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +33,7 @@ class StockDataRepository(BaseRepository, ABC):
 
     Attributes:
         timeframe (str): タイムフレーム識別子
-            ('1m','5m','15m','30m','1h','1d','1wk','1mo')
+            ('1h','1d')
         time_column (str): 時間カラム名（'timestamp' または 'date'）
     """
 
@@ -444,62 +426,6 @@ class StockDataRepository(BaseRepository, ABC):
 # 具体的なRepositoryクラス実装
 
 
-class StockData1mRepository(StockDataRepository):
-    """1-minute stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks1m` モデルをセットします."""
-        super().__init__(session, Stocks1m)
-
-    def _get_timeframe(self) -> str:
-        return "1m"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
-class StockData5mRepository(StockDataRepository):
-    """5-minute stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks5m` モデルをセットします."""
-        super().__init__(session, Stocks5m)
-
-    def _get_timeframe(self) -> str:
-        return "5m"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
-class StockData15mRepository(StockDataRepository):
-    """15-minute stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks15m` モデルをセットします."""
-        super().__init__(session, Stocks15m)
-
-    def _get_timeframe(self) -> str:
-        return "15m"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
-class StockData30mRepository(StockDataRepository):
-    """30-minute stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks30m` モデルをセットします."""
-        super().__init__(session, Stocks30m)
-
-    def _get_timeframe(self) -> str:
-        return "30m"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
 class StockData1hRepository(StockDataRepository):
     """1-hour stock data Repository."""
 
@@ -528,42 +454,8 @@ class StockData1dRepository(StockDataRepository):
         return "timestamp"
 
 
-class StockData1wkRepository(StockDataRepository):
-    """Weekly stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks1wk` モデルをセットします."""
-        super().__init__(session, Stocks1wk)
-
-    def _get_timeframe(self) -> str:
-        return "1wk"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
-class StockData1moRepository(StockDataRepository):
-    """Monthly stock data Repository."""
-
-    def __init__(self, session: AsyncSession):
-        """初期化。セッションを受け取り `Stocks1mo` モデルをセットします."""
-        super().__init__(session, Stocks1mo)
-
-    def _get_timeframe(self) -> str:
-        return "1mo"
-
-    def _get_time_column(self) -> str:
-        return "timestamp"
-
-
 __all__ = [
     "StockDataRepository",
-    "StockData1mRepository",
-    "StockData5mRepository",
-    "StockData15mRepository",
-    "StockData30mRepository",
     "StockData1hRepository",
     "StockData1dRepository",
-    "StockData1wkRepository",
-    "StockData1moRepository",
 ]

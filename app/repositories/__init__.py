@@ -14,12 +14,6 @@ from app.repositories.market_data.stock_master import StockMasterRepository
 from app.repositories.market_data.stock_price import (
     StockData1dRepository,
     StockData1hRepository,
-    StockData1moRepository,
-    StockData1mRepository,
-    StockData1wkRepository,
-    StockData5mRepository,
-    StockData15mRepository,
-    StockData30mRepository,
     StockDataRepository,
 )
 from app.repositories.screening.screening_result_repository import ScreeningResultRepository
@@ -29,14 +23,8 @@ __all__ = [
     "StockMasterRepository",
     "AccountRepository",
     "StockDataRepository",
-    "StockData1mRepository",
-    "StockData5mRepository",
-    "StockData15mRepository",
-    "StockData30mRepository",
     "StockData1hRepository",
     "StockData1dRepository",
-    "StockData1wkRepository",
-    "StockData1moRepository",
 ]
 __all__.append("EdinetProfitAndLossRepository")
 __all__.append("ScreeningResultRepository")

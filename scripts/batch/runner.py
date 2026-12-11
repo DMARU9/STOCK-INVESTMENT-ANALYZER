@@ -37,7 +37,7 @@ def run_job(module: str) -> tuple[int, bool]:
     戻り値はプロセスの終了コード。
     """
     # 一部のバッチは複数回呼び出す（例: 日足と分足を別々に取得）
-    # 特別扱い: batch_fetch_stock_prices は timeframe を変えて 1d と 1m を順次実行する
+    # 特別扱い: batch_fetch_stock_prices は timeframe を変えて 1d と 1h を順次実行する
     log_dir = Path(__file__).parent / "log"
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -49,7 +49,7 @@ def run_job(module: str) -> tuple[int, bool]:
     ran_relative_strength_dates = False
 
     if module == "scripts.batch.batch_fetch_stock_prices":
-        timeframes = ("1d", "1m")
+        timeframes = ("1d", "1h")
         outputs: list[str] = []
         for tf in timeframes:
             # days は内部で固定（batch_fetch_stock_prices のデフォルト）に任せる

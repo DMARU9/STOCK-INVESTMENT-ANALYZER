@@ -11,7 +11,7 @@ Usage (既定のパスを使う例):
     poetry run python scripts/dataabseUtil/copy_tables_sqlite.py \
         --source "F:/TAKUMI/GitHub/STOCK-INVESTMENT-ANALYZER/work/db/stockdb.db" \
         --dest "F:/TAKUMI/DB/SQLite/stockdb_test.db" \
-        --tables stocks_1d stocks_1m
+        --tables stocks_1d stocks_1h
 """
 
 from __future__ import annotations
@@ -177,7 +177,7 @@ def main(argv: List[str] | None = None) -> int:
     p.add_argument(
         "--tables",
         nargs="+",
-        default=["stocks_1d", "stocks_1m"],
+        default=["stocks_1d", "stocks_1h"],
         help="Tables to copy (space separated)",
     )
     p.add_argument("--batch", type=int, default=10000, help="Batch size for inserting rows")

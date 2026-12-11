@@ -122,7 +122,7 @@ def test_jpx_all_multi_sequence_response_creation():
                 failed_count=0,
             ),
             batch_schemas.TimeframeResult(
-                timeframe="1m",
+                timeframe="1h",
                 status="completed",
                 success_count=95,
                 failed_count=5,
@@ -133,4 +133,4 @@ def test_jpx_all_multi_sequence_response_creation():
     assert response.overall_status == "COMPLETED"
     assert len(response.results) == 2
     assert response.results[0].timeframe == "1d"
-    assert response.results[1].timeframe == "1m"
+    assert response.results[1].timeframe == "1h"

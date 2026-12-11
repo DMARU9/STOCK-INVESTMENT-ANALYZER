@@ -13,12 +13,6 @@ from app.exceptions.validation import FieldValidationError
 from app.repositories.market_data.stock_price import (
     StockData1dRepository,
     StockData1hRepository,
-    StockData1moRepository,
-    StockData1mRepository,
-    StockData1wkRepository,
-    StockData5mRepository,
-    StockData15mRepository,
-    StockData30mRepository,
 )
 
 
@@ -33,9 +27,9 @@ def mock_session():
 
 
 @pytest.fixture
-def repo_1m(mock_session):
-    """1分足Repositoryインスタンス（モジュール共通)."""
-    return StockData1mRepository(mock_session)
+def repo_1h(mock_session):
+    """1時間足Repositoryインスタンス（モジュール共通)."""
+    return StockData1hRepository(mock_session)
 
 
 @pytest.fixture
@@ -57,9 +51,9 @@ class TestStockDataRepository:
         return session
 
     @pytest.fixture
-    def repo_1m(self, mock_session):
-        """1分足Repositoryインスタンス."""
-        return StockData1mRepository(mock_session)
+    def repo_1h(self, mock_session):
+        """1時間足Repositoryインスタンス."""
+        return StockData1hRepository(mock_session)
 
     @pytest.fixture
     def repo_1d(self, mock_session):
@@ -67,7 +61,7 @@ class TestStockDataRepository:
         return StockData1dRepository(mock_session)
 
     @pytest.mark.asyncio
-    async def test_upsert_single_success_insert(self, repo_1m):
+    async def test_upsert_single_success_insert(self, repo_1h):
         """単一UPSERT（新規挿入）の成功."""
         # Arrange
         # テストデータ
@@ -85,22 +79,22 @@ class TestStockDataRepository:
         mock_result = MagicMock()
         mock_result.rowcount = 1
         mock_result.inserted_primary_key = [1]  # 挿入成功
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
-        result = await repo_1m.upsert_single(data)
+        result = await repo_1h.upsert_single(data)
 
         # Assert
         assert result["operation"] == "upsert"
         assert result["rowcount"] == 1
-        assert result["timeframe"] == "1m"
+        assert result["timeframe"] == "1h"
         assert result["symbol"] == "7203.T"
 
         # executeが呼ばれたことを確認
-        repo_1m.session.execute.assert_called_once()
+        repo_1h.session.execute.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_upsert_single_success_update(self, repo_1m):
+    async def test_upsert_single_success_update(self, repo_1h):
         """単一UPSERT（更新）の成功."""
         # Arrange
         # テストデータ
@@ -118,17 +112,17 @@ class TestStockDataRepository:
         mock_result = MagicMock()
         mock_result.rowcount = 1
         mock_result.inserted_primary_key = None  # 更新成功
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
-        result = await repo_1m.upsert_single(data)
+        result = await repo_1h.upsert_single(data)
 
         # Assert
         assert result["operation"] == "upsert"
         assert result["rowcount"] == 1
 
     @pytest.mark.asyncio
-    async def test_upsert_single_missing_fields(self, repo_1m):
+    async def test_upsert_single_missing_fields(self, repo_1h):
         """必須フィールド不足時のエラー."""
         # Arrange
         # 不完全なデータ
@@ -140,17 +134,17 @@ class TestStockDataRepository:
 
         # Act & Assert
         with pytest.raises(FieldValidationError, match="Missing required fields"):
-            await repo_1m.upsert_single(data)
+            await repo_1h.upsert_single(data)
 
     @pytest.mark.asyncio
-    async def test_upsert_single_empty_data(self, repo_1m):
+    async def test_upsert_single_empty_data(self, repo_1h):
         """空データ時のエラー."""
         # Act & Assert
         with pytest.raises(FieldValidationError, match="Data cannot be empty"):
-            await repo_1m.upsert_single({})
+            await repo_1h.upsert_single({})
 
     @pytest.mark.asyncio
-    async def test_upsert_bulk_success(self, repo_1m):
+    async def test_upsert_bulk_success(self, repo_1h):
         """一括UPSERTの成功."""
         # Arrange
         # テストデータ
@@ -181,16 +175,16 @@ class TestStockDataRepository:
         # None にしてリポジトリ側のフォールバック動作(len(valid_data))を検証する
         mock_result.rowcount = None
         mock_result.inserted_primary_key = [1]
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
-        result = await repo_1m.upsert_bulk(data_list)
+        result = await repo_1h.upsert_bulk(data_list)
 
         # Assert
         assert result == 2
 
     @pytest.mark.asyncio
-    async def test_upsert_bulk_partial_failure(self, repo_1m):
+    async def test_upsert_bulk_partial_failure(self, repo_1h):
         """一括UPSERTの部分失敗."""
         # Arrange
         # テストデータ（1つは不完全）
@@ -215,32 +209,32 @@ class TestStockDataRepository:
         mock_result = MagicMock()
         mock_result.rowcount = 1
         mock_result.inserted_primary_key = [1]
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
-        result = await repo_1m.upsert_bulk(data_list)
+        result = await repo_1h.upsert_bulk(data_list)
 
         # Assert
         assert result == 1
 
     @pytest.mark.asyncio
-    async def test_get_by_symbol_and_range_1m(self, repo_1m):
-        """1分足データの期間指定取得."""
+    async def test_get_by_symbol_and_range_1h(self, repo_1h):
+        """1時間足データの期間指定取得."""
         # Arrange
         # モック設定
         mock_records = [MagicMock(), MagicMock()]
         mock_result = MagicMock()
         mock_result.scalars.return_value.all.return_value = mock_records
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
         start = datetime(2024, 1, 1, 9, 0, 0)
         end = datetime(2024, 1, 1, 15, 0, 0)
-        result = await repo_1m.get_by_symbol_and_range("7203.T", start, end)
+        result = await repo_1h.get_by_symbol_and_range("7203.T", start, end)
 
         # Assert
         assert result == mock_records
-        repo_1m.session.execute.assert_called_once()
+        repo_1h.session.execute.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_get_by_symbol_and_range_1d(self, repo_1d):
@@ -262,21 +256,21 @@ class TestStockDataRepository:
         repo_1d.session.execute.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_get_latest(self, repo_1m):
+    async def test_get_latest(self, repo_1h):
         """最新データの取得."""
         # Arrange
         # モック設定
         mock_records = [MagicMock()]
         mock_result = MagicMock()
         mock_result.scalars.return_value.all.return_value = mock_records
-        repo_1m.session.execute.return_value = mock_result
+        repo_1h.session.execute.return_value = mock_result
 
         # Act
-        result = await repo_1m.get_latest("7203.T", limit=5)
+        result = await repo_1h.get_latest("7203.T", limit=5)
 
         # Assert
         assert result == mock_records
-        repo_1m.session.execute.assert_called_once()
+        repo_1h.session.execute.assert_called_once()
 
 
 class TestTimeframeSpecificRepositories:
@@ -291,15 +285,8 @@ class TestTimeframeSpecificRepositories:
         """各Repositoryのタイムフレームプロパティ確認."""
         # Arrange
         repos = [
-            (StockData1mRepository(mock_session), "1m", "timestamp"),
-            (StockData5mRepository(mock_session), "5m", "timestamp"),
-            (StockData15mRepository(mock_session), "15m", "timestamp"),
-            (StockData30mRepository(mock_session), "30m", "timestamp"),
             (StockData1hRepository(mock_session), "1h", "timestamp"),
-            # 日次/週次/月次は timestamp を使うようにモデルを変更しました
             (StockData1dRepository(mock_session), "1d", "timestamp"),
-            (StockData1wkRepository(mock_session), "1wk", "timestamp"),
-            (StockData1moRepository(mock_session), "1mo", "timestamp"),
         ]
 
         # Act & Assert
@@ -308,43 +295,43 @@ class TestTimeframeSpecificRepositories:
             assert repo.time_column == expected_column
 
     @pytest.mark.asyncio
-    async def test_get_by_symbol_and_timestamp_returns_none_when_no_result(self, repo_1m):
+    async def test_get_by_symbol_and_timestamp_returns_none_when_no_result(self, repo_1h):
         """存在しないタイムスタンプ指定は None を返すことを確認する."""
         # arrange
         fake_result = MagicMock()
         fake_result.scalar_one_or_none.return_value = None
-        repo_1m.session.execute.return_value = fake_result
+        repo_1h.session.execute.return_value = fake_result
 
         # act
-        res = await repo_1m.get_by_symbol_and_timestamp("7203.T", datetime(2024, 1, 1, 9, 0, 0))
+        res = await repo_1h.get_by_symbol_and_timestamp("7203.T", datetime(2024, 1, 1, 9, 0, 0))
 
         # assert
         assert res is None
 
     @pytest.mark.asyncio
-    async def test_get_by_symbol_and_date_raises_for_timestamp_based_repo(self, repo_1m):
+    async def test_get_by_symbol_and_date_raises_for_timestamp_based_repo(self, repo_1h):
         """日付ベース取得は timestamp ベースのリポジトリではエラーになることを確認する."""
         with pytest.raises(FieldValidationError):
-            await repo_1m.get_by_symbol_and_date("7203.T", date(2024, 1, 1))
+            await repo_1h.get_by_symbol_and_date("7203.T", date(2024, 1, 1))
 
     @pytest.mark.asyncio
-    async def test_delete_all_returns_rowcount(self, repo_1m):
+    async def test_delete_all_returns_rowcount(self, repo_1h):
         """delete_all が execute の rowcount を返すことを確認する."""
         fake_result = MagicMock()
         fake_result.rowcount = 5
-        repo_1m.session.execute.return_value = fake_result
+        repo_1h.session.execute.return_value = fake_result
 
-        res = await repo_1m.delete_all()
+        res = await repo_1h.delete_all()
         assert res == 5
 
     @pytest.mark.asyncio
-    async def test_upsert_single_raises_stockdataerror_on_execute_exception(self, repo_1m):
+    async def test_upsert_single_raises_stockdataerror_on_execute_exception(self, repo_1h):
         """execute が例外を投げると StockDataError が送出されることを確認する."""
 
         async def _raise(*args, **kwargs):
             raise Exception("boom")
 
-        repo_1m.session.execute = AsyncMock(side_effect=_raise)
+        repo_1h.session.execute = AsyncMock(side_effect=_raise)
 
         data = {
             "symbol": "7203.T",
@@ -358,4 +345,4 @@ class TestTimeframeSpecificRepositories:
         from app.exceptions.database import StockDataError
 
         with pytest.raises(StockDataError):
-            await repo_1m.upsert_single(data)
+            await repo_1h.upsert_single(data)

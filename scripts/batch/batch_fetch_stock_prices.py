@@ -135,7 +135,7 @@ def _parse_args() -> argparse.Namespace:
         "--timeframe",
         type=str,
         default="1d",
-        choices=["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"],
+        choices=["1h", "1d"],
         help="Timeframe to fetch (default: 1d)",
     )
     p.add_argument(

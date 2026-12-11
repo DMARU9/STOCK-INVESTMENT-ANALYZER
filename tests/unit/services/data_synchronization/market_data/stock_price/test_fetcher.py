@@ -25,7 +25,7 @@ class TestTimeframeMapping:
     def test_get_yfinance_interval_valid(self):
         """Valid timeframe strings map to yfinance intervals."""
         assert TimeframeMapping.get_yfinance_interval("1d") == "1d"
-        assert TimeframeMapping.get_yfinance_interval("1m") == "1m"
+        assert TimeframeMapping.get_yfinance_interval("1h") == "1h"
 
     def test_get_yfinance_interval_invalid(self):
         """Invalid timeframe raises FieldValidationError."""
@@ -40,7 +40,7 @@ class TestTimeframeMapping:
 
     def test_get_period_valid_and_invalid(self):
         """Period mapping returns expected strings and raises on invalid input."""
-        assert TimeframeMapping.get_period("1m") == "7d"
+        assert TimeframeMapping.get_period("1h") == "365d"
         assert TimeframeMapping.get_period("1d") == "max"
         with pytest.raises(FieldValidationError):
             TimeframeMapping.get_period("bogus")
