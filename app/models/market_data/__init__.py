@@ -23,16 +23,7 @@ from .stock_master import (
     StockMaster,
     StockMasterUpdates,
 )
-from .stock_price import (
-    Stocks1d,
-    Stocks1h,
-    Stocks1m,
-    Stocks1mo,
-    Stocks1wk,
-    Stocks5m,
-    Stocks15m,
-    Stocks30m,
-)
+from .stock_price import Stocks1d, Stocks1h
 
 __all__ = [
     "DividendYieldHistory",
@@ -54,10 +45,4 @@ __all__ = [
     "StockMasterUpdates",
     "Stocks1d",
     "Stocks1h",
-    "Stocks1m",
-    "Stocks1mo",
-    "Stocks1wk",
-    "Stocks5m",
-    "Stocks15m",
-    "Stocks30m",
 ]

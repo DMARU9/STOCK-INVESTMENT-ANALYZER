@@ -23,12 +23,6 @@ from app.exceptions.validation import FieldValidationError
 from app.repositories.market_data.stock_price import (
     StockData1dRepository,
     StockData1hRepository,
-    StockData1moRepository,
-    StockData1mRepository,
-    StockData1wkRepository,
-    StockData5mRepository,
-    StockData15mRepository,
-    StockData30mRepository,
 )
 from app.schemas.stock_data import StockPriceCreate
 from app.services.data_synchronization.market_data.stock_price.converter import StockPriceConverter
@@ -39,14 +33,8 @@ from app.utils.logger import get_logger
 
 # 時間軸とリポジトリのマッピング（DB読み取り用）
 TIMEFRAME_REPOSITORY_MAP = {
-    "1m": StockData1mRepository,
-    "5m": StockData5mRepository,
-    "15m": StockData15mRepository,
-    "30m": StockData30mRepository,
     "1h": StockData1hRepository,
     "1d": StockData1dRepository,
-    "1wk": StockData1wkRepository,
-    "1mo": StockData1moRepository,
 }
 
 logger = get_logger(__name__)

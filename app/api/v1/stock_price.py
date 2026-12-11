@@ -81,8 +81,8 @@ class FetchRequest(BaseModel):
     symbols: List[str]
     timeframe: str = Field(
         ...,
-        description="Timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1wk, 1mo)",
-        pattern="^(1m|5m|15m|30m|1h|1d|1wk|1mo)$",
+        description="Timeframe (1h, 1d)",
+        pattern="^(1h|1d)$",
     )
     period: Optional[str] = None
 
@@ -110,8 +110,8 @@ class BatchRequest(BaseModel):
 
     timeframe: str = Field(
         ...,
-        description="Timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1wk, 1mo)",
-        pattern="^(1m|5m|15m|30m|1h|1d|1wk|1mo)$",
+        description="Timeframe (1h, 1d)",
+        pattern="^(1h|1d)$",
     )
     market: Optional[str] = None
     batch_size: int = 100
@@ -137,8 +137,8 @@ async def get_stock_price_data(
     symbol: str = Path(..., description="Stock symbol (e.g., 7203)"),
     timeframe: str = Path(
         ...,
-        description="Timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1wk, 1mo)",
-        pattern="^(1m|5m|15m|30m|1h|1d|1wk|1mo)$",
+        description="Timeframe (1h, 1d)",
+        pattern="^(1h|1d)$",
     ),
     start: Optional[str] = Query(
         None,
@@ -166,14 +166,8 @@ async def get_stock_price_data(
 
         **関連テーブル:**
         - 読取:
-            - `stocks_1m`
-            - `stocks_5m`
-            - `stocks_15m`
-            - `stocks_30m`
             - `stocks_1h`
-            - `stocks_1d`
-            - `stocks_1wk`
-            - `stocks_1mo` (時間軸に応じたテーブル)
+            - `stocks_1d` (時間軸に応じたテーブル)
 
     Args:
         symbol (str): 銘柄コード
@@ -255,14 +249,8 @@ async def fetch_and_save_stock_price(
 
         **関連テーブル:**
         - 書込:
-            - `stocks_1m`
-            - `stocks_5m`
-            - `stocks_15m`
-            - `stocks_30m`
             - `stocks_1h`
-            - `stocks_1d`
-            - `stocks_1wk`
-            - `stocks_1mo` (時間軸に応じたテーブル)
+            - `stocks_1d` (時間軸に応じたテーブル)
     """
     try:
         results = await service.fetch_and_save(
@@ -305,14 +293,8 @@ async def execute_jpx_batch(
         - 読取:
             - `stock_master`
         - 書込:
-            - `stocks_1m`
-            - `stocks_5m`
-            - `stocks_15m`
-            - `stocks_30m`
             - `stocks_1h`
-            - `stocks_1d`
-            - `stocks_1wk`
-            - `stocks_1mo` (時間軸に応じたテーブル)
+            - `stocks_1d` (時間軸に応じたテーブル)
     """
     try:
         summary = await service.fetch_and_save_for_all_jpx(
@@ -339,8 +321,8 @@ async def execute_jpx_batch(
 async def delete_all_stock_price_data(
     timeframe: str = Path(
         ...,
-        description="Timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1wk, 1mo)",
-        pattern="^(1m|5m|15m|30m|1h|1d|1wk|1mo)$",
+        description="Timeframe (1h, 1d)",
+        pattern="^(1h|1d)$",
     ),
     service: StockPriceService = Depends(get_stock_price_service),
     db: AsyncSession = Depends(get_db),
@@ -351,14 +333,8 @@ async def delete_all_stock_price_data(
 
         **関連テーブル:**
         - 削除:
-            - `stocks_1m`
-            - `stocks_5m`
-            - `stocks_15m`
-            - `stocks_30m`
             - `stocks_1h`
-            - `stocks_1d`
-            - `stocks_1wk`
-            - `stocks_1mo` (時間軸に応じたテーブル)
+            - `stocks_1d` (時間軸に応じたテーブル)
 
     Args:
         timeframe (str): 時間軸
