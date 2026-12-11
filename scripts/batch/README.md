@@ -21,7 +21,7 @@
 ```powershell
 poetry run python -m scripts.batch.runner
 poetry run python -m scripts.batch.runner --dry-run
-poetry run python -m scripts.batch.runner --continue-on-error
+poetry run python -m scripts.batch.runner --stop-on-first-error
 
 # 単体ジョブを直接実行
 poetry run python -m scripts.batch.batch_fetch_stock_master
@@ -41,5 +41,5 @@ poetry run python -m scripts.batch.runner
 
 運用上の注意（短く）
 - バッチは冪等性を意識してください（再実行で重複登録しないこと）。
-- 長時間処理や大データ投入は `--continue-on-error` を慎重に使ってください。
+- ランナーは既定で、1 つのジョブが失敗しても残りのジョブを実行し、最後に非ゼロ終了コードを返します（失敗ジョブはログに出ます）。最初の失敗で止めたい場合は `--stop-on-first-error` を指定してください。
 - 必要ならログローテーションや監視（失敗時通知）を追加してください。

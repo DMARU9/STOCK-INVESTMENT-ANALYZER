@@ -6,6 +6,7 @@
 """
 
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import aiohttp
@@ -126,6 +127,57 @@ def test_parse_excel_raises_service_error_on_bad_excel():
 
         with pytest.raises(ServiceError):
             asyncio.run(f._parse_excel(b"notxls"))
+
+
+def test_default_url_points_to_xlsx():
+    """JPX の公開 URL が xlsx（data_j.xlsx）を指していることを検証する."""
+    assert StockMasterFetcher.DEFAULT_URL.endswith("data_j.xlsx")
+
+
+def test_parse_excel_reads_real_xlsx_with_openpyxl():
+    """実際の JPX xlsx 形式（フィクスチャ）を openpyxl エンジンで解析できることを検証する."""
+    fixture = Path(__file__).resolve().parents[5] / "fixtures" / "jpx" / "data_j_sample.xlsx"
+    excel_data = fixture.read_bytes()
+
+    assert excel_data.startswith(b"PK\x03\x04")
+
+    with patch(
+        "app.services.data_synchronization.market_data.stock_master.fetcher.pd.read_excel",
+        wraps=pd.read_excel,
+    ) as pr:
+        df = asyncio.run(StockMasterFetcher()._parse_excel(excel_data))
+
+    assert pr.call_args.kwargs["engine"] == "openpyxl"
+    assert len(df) == 20
+    for column in ("日付", "コード", "銘柄名", "市場・商品区分", "33業種コード", "規模区分"):
+        assert column in df.columns
+
+
+def test_parse_excel_uses_xlrd_for_legacy_xls_bytes():
+    """xlsx のマジックバイトでない場合は従来どおり xlrd エンジンを選択することを検証する."""
+    f = StockMasterFetcher()
+
+    with patch(
+        "app.services.data_synchronization.market_data.stock_master.fetcher.pd.read_excel"
+    ) as pr:
+        pr.return_value = pd.DataFrame({"コード": ["1301"]})
+        asyncio.run(f._parse_excel(b"\xd0\xcf\x11\xe0legacy-xls"))
+
+    assert pr.call_args.kwargs["engine"] == "xlrd"
+
+
+def test_normalize_data_with_real_xlsx_fixture_rows():
+    """実ファイル由来の行が StockMasterRaw で正規化できることを検証する."""
+    fixture = Path(__file__).resolve().parents[5] / "fixtures" / "jpx" / "data_j_sample.xlsx"
+    df = pd.read_excel(fixture, engine="openpyxl")
+
+    result = asyncio.run(StockMasterFetcher()._normalize_data(df))
+
+    # フィクスチャ先頭行は現行 JPX データ（例: 1301 極洋）で、全行が正規化できる
+    assert len(result) == len(df)
+    assert result[0].stock_code == "1301"
+    assert result[0].stock_name
+    assert result[0].market_category
 
 
 def test_normalize_data_partial_and_all_invalid():
