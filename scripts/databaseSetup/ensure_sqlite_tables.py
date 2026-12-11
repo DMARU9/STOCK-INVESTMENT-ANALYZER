@@ -20,10 +20,24 @@ def _get_db_path_or_url() -> str:
     return db
 
 
+_SQLITE_URL_PREFIXES = (
+    "sqlite+aiosqlite:///",
+    "sqlite+pysqlite:///",
+    "sqlite:///",
+)
+
+
+def _sqlite_url_to_path(db: str) -> str:
+    """Return the file path for a sqlite URL, or empty string if not a sqlite URL."""
+    for prefix in _SQLITE_URL_PREFIXES:
+        if db.startswith(prefix):
+            return db[len(prefix) :]
+    return ""
+
+
 def _normalize_sqlite_path(db: str) -> str:
-    if db.startswith("sqlite:///"):
-        return db.replace("sqlite:///", "")
-    return db
+    path = _sqlite_url_to_path(db)
+    return path if path else db
 
 
 def get_expected_tables() -> Set[str]:
@@ -44,13 +58,16 @@ def get_actual_tables(db_path: str) -> Set[str]:
 
 
 def create_tables(db_url: str) -> None:
-    is_sqlite = db_url.startswith("sqlite:") or os.path.exists(db_url)
-    if db_url.startswith("sqlite:///"):
-        engine = create_engine(db_url, connect_args={"check_same_thread": False})
-    elif is_sqlite and not db_url.startswith("sqlite://"):
+    sqlite_path = _sqlite_url_to_path(db_url)
+    if sqlite_path:
+        # Use the synchronous driver: create_all must not run on an async engine.
+        engine = create_engine(
+            "sqlite:///" + sqlite_path,
+            connect_args={"check_same_thread": False},
+        )
+    elif db_url.startswith("sqlite:") or os.path.exists(db_url):
         # treat as file path
-        path = db_url
-        url = "sqlite:///" + path.replace("\\", "/")
+        url = "sqlite:///" + db_url.replace("\\", "/")
         engine = create_engine(url, connect_args={"check_same_thread": False})
     else:
         engine = create_engine(db_url)

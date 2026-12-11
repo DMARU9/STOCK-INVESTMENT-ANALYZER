@@ -212,9 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Batch runner: execute batch modules sequentially")
     parser.add_argument("--dry-run", action="store_true", help="各ジョブを実行せずにログのみ出す")
     parser.add_argument(
-        "--continue-on-error",
+        "--stop-on-first-error",
         action="store_true",
-        help="ジョブが失敗しても次のジョブを継続する",
+        help="ジョブが失敗した時点で残りのジョブを中止する（デフォルトは全ジョブを実行し、最後に非ゼロ終了）",
     )
     parser.add_argument(
         "--jobs",
@@ -229,13 +229,14 @@ def main(argv: list[str] | None = None) -> int:
     jobs = args.jobs if args.jobs else list(JOBS)
 
     logging.info(
-        "Batch runner start. jobs=%s dry_run=%s continue_on_error=%s",
+        "Batch runner start. jobs=%s dry_run=%s stop_on_first_error=%s",
         jobs,
         args.dry_run,
-        args.continue_on_error,
+        args.stop_on_first_error,
     )
 
     relative_strength_run_by_stock_job = False
+    failed_jobs: list[tuple[str, int]] = []
 
     for module in jobs:
         if args.dry_run:
@@ -247,9 +248,10 @@ def main(argv: list[str] | None = None) -> int:
             relative_strength_run_by_stock_job = True
 
         if rc != 0:
+            failed_jobs.append((module, rc))
             logging.error("Job %s failed with exit code %d", module, rc)
-            if not args.continue_on_error:
-                logging.info("Stopping remaining jobs due to failure")
+            if args.stop_on_first_error:
+                logging.info("Stopping remaining jobs due to failure (--stop-on-first-error)")
                 return rc
 
         # もし既に stock ジョブ側で日別 RS を実行済みであれば、後続の単体 RS ジョブはスキップ
@@ -261,6 +263,15 @@ def main(argv: list[str] | None = None) -> int:
                 "Skipping standalone RS job because dates were already processed by stock job"
             )
             continue
+
+    if failed_jobs:
+        logging.error(
+            "Batch runner finished with %d failed job(s): %s",
+            len(failed_jobs),
+            ", ".join(f"{module}(rc={rc})" for module, rc in failed_jobs),
+        )
+        # 失敗ジョブがあることを終了コードで示す（最初の失敗のコードを返す）
+        return failed_jobs[0][1] or 1
 
     logging.info("All jobs finished")
     return 0

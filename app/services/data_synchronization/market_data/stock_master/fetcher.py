@@ -40,8 +40,11 @@ class StockMasterFetcher(BaseFetcher[StockMasterNormalized]):
     """
 
     DEFAULT_URL = (
-        "https://www.jpx.co.jp/markets/statistics-equities/" "misc/tvdivq0000001vg2-att/data_j.xls"
+        "https://www.jpx.co.jp/markets/statistics-equities/" "misc/tvdivq0000001vg2-att/data_j.xlsx"
     )
+
+    # xlsx の先頭バイトは ZIP コンテナ（PK\x03\x04）。旧 xls（OLE2）は D0 CF 11 E0 で始まる。
+    _XLSX_MAGIC = b"PK\x03\x04"
 
     def __init__(self, url: Optional[str] = None):
         """Initialize StockMasterFetcher.
@@ -257,11 +260,14 @@ class StockMasterFetcher(BaseFetcher[StockMasterNormalized]):
             ValueError: 解析に失敗した場合.
         """
         try:
-            df = pd.read_excel(BytesIO(excel_data), engine="xlrd")
+            # JPX は data_j.xlsx を公開している。バイト列の形式に応じてエンジンを選ぶ
+            # （xlsx: openpyxl / 旧 xls: xlrd）ことで、URL 側の形式変更にも追従できる。
+            engine = "openpyxl" if excel_data.startswith(self._XLSX_MAGIC) else "xlrd"
+            df = pd.read_excel(BytesIO(excel_data), engine=engine)
 
             logger.info(
                 "Parsed Excel file",
-                extra={"rows": len(df), "columns": list(df.columns)},
+                extra={"rows": len(df), "columns": list(df.columns), "engine": engine},
             )
 
             return df
