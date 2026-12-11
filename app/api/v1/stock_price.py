@@ -8,7 +8,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi import status as http_status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies.services import get_stock_price_service
@@ -106,7 +106,11 @@ class FetchResponse(BaseModel):
 
 
 class BatchRequest(BaseModel):
-    """JPX全銘柄一括取得リクエスト."""
+    """JPX全銘柄一括取得リクエスト.
+
+    period は通常実行用、start/end は遡及取得（バックフィル）用。
+    period と start/end は同時指定できない。
+    """
 
     timeframe: str = Field(
         ...,
@@ -116,6 +120,23 @@ class BatchRequest(BaseModel):
     market: Optional[str] = None
     batch_size: int = 100
     period: Optional[str] = None
+    start: Optional[datetime] = Field(
+        None,
+        description="Backfill start datetime (ISO format: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)",
+    )
+    end: Optional[datetime] = Field(
+        None,
+        description="Backfill end datetime (inclusive; omitted means now)",
+    )
+
+    @model_validator(mode="after")
+    def _check_period_and_range(self) -> "BatchRequest":
+        """period と start/end の同時指定、start > end を拒否する."""
+        if self.period and (self.start or self.end):
+            raise ValueError("period cannot be combined with start/end")
+        if self.start and self.end and self.start > self.end:
+            raise ValueError("start must not be after end")
+        return self
 
 
 class BatchResponse(BaseModel):
@@ -298,7 +319,12 @@ async def execute_jpx_batch(
     """
     try:
         summary = await service.fetch_and_save_for_all_jpx(
-            timeframe=req.timeframe, market=req.market, batch_size=req.batch_size, period=req.period
+            timeframe=req.timeframe,
+            market=req.market,
+            batch_size=req.batch_size,
+            period=req.period,
+            start=req.start,
+            end=req.end,
         )
 
         # 明示的に型を合わせて返す

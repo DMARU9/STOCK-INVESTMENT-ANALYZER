@@ -55,7 +55,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install poetry
+          # Python 3.14 では poetry がビルド環境用に作る virtualenv が
+          # distlib を見つけられず edinet-xbrl のインストールに失敗する。
+          # distlib を明示的に入れて同梱 pip に頼らないようにする。
+          pip install poetry distlib
           poetry config virtualenvs.create false
           poetry install --no-root --no-interaction --no-ansi --with dev
 
@@ -104,7 +107,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install poetry
+          # Python 3.14 では poetry がビルド環境用に作る virtualenv が
+          # distlib を見つけられず edinet-xbrl のインストールに失敗する。
+          # distlib を明示的に入れて同梱 pip に頼らないようにする。
+          pip install poetry distlib
           poetry config virtualenvs.create false
           poetry install --no-root --no-interaction --no-ansi --with dev
 

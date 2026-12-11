@@ -82,6 +82,70 @@ class TestStockPriceService:
         assert kwargs.get("timeframe") == timeframe
 
     @pytest.mark.asyncio
+    async def test_fetch_and_save_passes_range_to_fetcher(self):
+        """start/end が fetcher.fetch_batch まで素通しされる."""
+        from datetime import datetime
+
+        self.fetcher.fetch_batch = AsyncMock(return_value={"7203.T": []})
+
+        await self.service.fetch_and_save(
+            ["7203.T"],
+            "1d",
+            start=datetime(2026, 4, 19),
+            end=datetime(2026, 12, 10),
+        )
+
+        _, kwargs = self.fetcher.fetch_batch.call_args
+        assert kwargs.get("start") == datetime(2026, 4, 19)
+        assert kwargs.get("end") == datetime(2026, 12, 10)
+
+    @pytest.mark.asyncio
+    async def test_backfill_for_all_jpx_rejects_invalid_timeframe(self):
+        """不正な timeframe は FieldValidationError."""
+        from datetime import datetime
+
+        from app.exceptions.validation import FieldValidationError
+
+        with pytest.raises(FieldValidationError):
+            await self.service.backfill_for_all_jpx("5m", start=datetime(2026, 1, 1))
+
+    @pytest.mark.asyncio
+    async def test_backfill_for_all_jpx_returns_period_summary(self):
+        """バックフィルは期間情報つきサマリを返し、fetch に start/end を渡す."""
+        from datetime import datetime
+
+        self.service.fetch_and_save_for_all_jpx = AsyncMock(
+            return_value={"total": 2, "success": 2, "failed": 0, "errors": []}
+        )
+
+        summary = await self.service.backfill_for_all_jpx(
+            "1d", start=datetime(2026, 4, 19), end=datetime(2026, 12, 10)
+        )
+
+        assert summary["timeframe"] == "1d"
+        assert summary["start"] == "2026-04-19T00:00:00"
+        assert summary["end"] == "2026-12-10T00:00:00"
+        assert summary["start_clamped"] is False
+        _, kwargs = self.service.fetch_and_save_for_all_jpx.call_args
+        assert kwargs["start"] == datetime(2026, 4, 19)
+        assert kwargs["end"] == datetime(2026, 12, 10)
+
+    @pytest.mark.asyncio
+    async def test_backfill_for_all_jpx_flags_clamped_1h_start(self):
+        """1h で 730日より古い start を指定すると start_clamped=True."""
+        from datetime import datetime, timedelta
+
+        self.service.fetch_and_save_for_all_jpx = AsyncMock(
+            return_value={"total": 0, "success": 0, "failed": 0, "errors": []}
+        )
+
+        summary = await self.service.backfill_for_all_jpx(
+            "1h", start=datetime.now() - timedelta(days=1000)
+        )
+
+        assert summary["start_clamped"] is True
+
+    @pytest.mark.asyncio
     async def test_fetch_and_save_no_data_returns_warning(self):
         """Empty fetch results produce a successful result with warnings."""
         symbol = "7203.T"

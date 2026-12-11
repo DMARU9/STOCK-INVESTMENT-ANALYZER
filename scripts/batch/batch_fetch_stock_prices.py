@@ -1,6 +1,7 @@
 """バッチスクリプト: 全銘柄の株価データを指定期間で取得してDB保存します.
 
 デフォルトでは過去7日分のデータを取得します。
+``--start`` / ``--end`` を指定すると、その期間だけを遡って取得します（遡及取得）。
 
 使い方:
     # 過去7日分のデータを取得（デフォルト）
@@ -11,6 +12,14 @@
 
     # バッチサイズとタイムフレームを指定
     python -m scripts.batch.batch_fetch_stock_prices --days 7 --timeframe 1d
+
+    # 2026-04-19〜2026-12-10 の日足を遡って取得
+    python -m scripts.batch.batch_fetch_stock_prices --timeframe 1d \
+        --start 2026-04-19 --end 2026-12-10
+
+    # 時間足は Yahoo 側の制約で直近730日まで（古い start は自動で丸められる）
+    python -m scripts.batch.batch_fetch_stock_prices --timeframe 1h \
+        --start 2024-12-13
 """
 
 from __future__ import annotations
@@ -32,14 +41,18 @@ def _run(
     days: int = 2,
     timeframe: str = "1d",
     batch_size: int = 100,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
 ) -> Dict[str, Any]:
     """株価取得バッチ API を呼び出し、結果を返します。
 
     Args:
         client: FastAPI TestClient インスタンス
-        days: 取得する日数（デフォルト: 7日）
+        days: 取得する日数（デフォルト: 7日。start/end 指定時は使われない）
         timeframe: タイムフレーム（デフォルト: 1d）
         batch_size: バッチサイズ（デフォルト: 100）
+        start: 遡及取得の開始日（YYYY-MM-DD、含む）
+        end: 遡及取得の終了日（YYYY-MM-DD、含む。省略時は現在）
 
     Returns:
         API レスポンスの JSON（total, success, failed, elapsed_time を含む）
@@ -47,22 +60,31 @@ def _run(
     Raises:
         Exception: API エラーまたは予期しないエラー
     """
-    # periodパラメータの構築（例: "7d", "30d"）
-    period = f"{days}d"
-
-    logger.info(
-        "Starting JPX batch stock price fetch: period=%s, timeframe=%s, batch_size=%d",
-        period,
-        timeframe,
-        batch_size,
-    )
-
     # リクエストボディの構築
-    payload = {
+    payload: Dict[str, Any] = {
         "timeframe": timeframe,
         "batch_size": batch_size,
-        "period": period,
     }
+    if start or end:
+        payload["start"] = start
+        payload["end"] = end
+        logger.info(
+            "Starting JPX batch stock price backfill: start=%s, end=%s, timeframe=%s, batch_size=%d",
+            start,
+            end,
+            timeframe,
+            batch_size,
+        )
+    else:
+        # periodパラメータの構築（例: "7d", "30d"）
+        period = f"{days}d"
+        payload["period"] = period
+        logger.info(
+            "Starting JPX batch stock price fetch: period=%s, timeframe=%s, batch_size=%d",
+            period,
+            timeframe,
+            batch_size,
+        )
 
     try:
         response = client.post("/api/v1/stock-price/batch", json=payload)
@@ -144,7 +166,22 @@ def _parse_args() -> argparse.Namespace:
         default=100,
         help="Batch size for processing (default: 100)",
     )
-    return p.parse_args()
+    p.add_argument(
+        "--start",
+        type=str,
+        default=None,
+        help="Backfill start date (YYYY-MM-DD, inclusive). Overrides --days.",
+    )
+    p.add_argument(
+        "--end",
+        type=str,
+        default=None,
+        help="Backfill end date (YYYY-MM-DD, inclusive; default: now). Requires --start.",
+    )
+    args = p.parse_args()
+    if args.end and not args.start:
+        p.error("--end requires --start")
+    return args
 
 
 def main() -> None:
@@ -174,6 +211,8 @@ def main() -> None:
                 days=args.days,
                 timeframe=args.timeframe,
                 batch_size=args.batch_size,
+                start=args.start,
+                end=args.end,
             )
 
             # Step 3: 結果ログ出力
