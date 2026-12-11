@@ -56,7 +56,7 @@ rm -f ~/SQLite/stockdb.db-wal ~/SQLite/stockdb.db-shm
 作業ツリーに変更が残っているため、**上書き前に中身を確認**します。
 
 ```bash
-cd ~/workspace/projects/stock-investment-analyzer   # Oracle 上の clone パス（要確認）
+cd ~/STOCK-INVESTMENT-ANALYZER   # Oracle 上の clone パス（要確認）
 git status
 git diff
 ```
