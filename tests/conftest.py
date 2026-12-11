@@ -26,13 +26,33 @@ def _is_e2e_test_item(item: pytest.Item) -> bool:
     return "/tests/e2e/" in path_str
 
 
+def _is_external_dependency_test_item(item: pytest.Item) -> bool:
+    """tests/performance 配下も外部 API・実データ前提の e2e として扱う."""
+    path = getattr(item, "path", None)
+    if path is None:
+        path = Path(str(item.fspath))
+    path_str = str(path).replace("\\", "/")
+    return "/tests/performance/" in path_str
+
+
+def _is_db_reachable() -> bool:
+    """tests/e2e/conftest.py の到達性チェックを再利用する."""
+    from tests.e2e.conftest import is_db_reachable
+
+    return is_db_reachable()
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    db_reachable = _is_db_reachable()
     for item in items:
-        if not _is_e2e_test_item(item):
+        if not _is_e2e_test_item(item) and not _is_external_dependency_test_item(item):
             continue
 
         item.add_marker(pytest.mark.e2e)
         item.add_marker(pytest.mark.xdist_group("e2e"))
+        # tests/e2e/conftest.py の到達性チェックを tests/performance にも効かせる
+        if not db_reachable:
+            item.add_marker(pytest.mark.skip(reason="DB unreachable - skipping E2E tests"))
 
 
 @pytest.fixture(scope="function", autouse=True)
