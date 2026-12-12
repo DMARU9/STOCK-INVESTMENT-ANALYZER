@@ -83,11 +83,14 @@ def test_single_year_parse_basic():
     result = p.parse_single_year(parsed_xbrl, root, contexts, "current")
 
     assert result is not None
-    # フォーマットは年別辞書形式（eps, operating_income, period_end, consolidation）
+    # フォーマットは年別辞書形式（eps, operating_income, period_end, is_consolidated）
+    # キーは converter が読む is_consolidated に統一（consolidation ではない）
     assert "eps" in result
     assert "operating_income" in result
     assert "period_end" in result
-    assert "consolidation" in result
+    assert "is_consolidated" in result
+    # member なし無印コンテキストは連結財務諸表を表す
+    assert result["is_consolidated"] is True
 
 
 def test_get_all_available_contexts():
@@ -120,13 +123,13 @@ def test_get_contexts_for_year():
     ]
 
     p = EdinetProfitAndLossParser()
+    root = _make_sample_root()
 
-    current_contexts = p._get_contexts_for_year("current", all_contexts)
-    assert "CurrentYearDuration" in current_contexts
-    assert "CurrentYearDuration_ConsolidatedMember" in current_contexts
-    assert len(current_contexts) >= 1
+    current_contexts = p._get_contexts_for_year("current", all_contexts, root)
+    # 連結厳密化: 無印（memberなし）コンテキストのみを選び、member付きは除外する
+    assert current_contexts == ["CurrentYearDuration"]
 
-    prior1_contexts = p._get_contexts_for_year("prior1", all_contexts)
+    prior1_contexts = p._get_contexts_for_year("prior1", all_contexts, root)
     # 実装上 prior 年は返さないため空を期待する
     assert prior1_contexts == []
 

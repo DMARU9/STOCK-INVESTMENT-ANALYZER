@@ -26,7 +26,7 @@ class EdinetCashFlowStatementConverter(EdinetBaseConverter[EdinetCashFlowStateme
             "operating_cf": self.to_decimal(data.get("operating_cf")),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
-            "is_consolidated": data.get("consolidation"),
+            "is_consolidated": data.get("is_consolidated"),
         }
 
     def _build_model(self, model_kwargs: Dict[str, Any]) -> EdinetCashFlowStatementCreate:

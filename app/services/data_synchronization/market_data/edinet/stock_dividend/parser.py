@@ -74,7 +74,7 @@ class EdinetStockDividendParser(BaseParser, XMLParserMixin):
         all_contexts = self._get_all_available_contexts(root)
         result: Dict[str, Any] = {}
         for year_key in self.YEARS:
-            contexts = self._get_contexts_for_year(year_key, all_contexts)
+            contexts = self._get_contexts_for_year(year_key, all_contexts, root)
             if contexts:
                 result[year_key] = self.parse_single_year(parsed_xbrl, root, contexts, year_key)
             else:
@@ -98,14 +98,21 @@ class EdinetStockDividendParser(BaseParser, XMLParserMixin):
         return False
 
     def _get_all_available_contexts(self, root: etree._Element) -> List[str]:
-        """Return all context IDs from the root element."""
+        """Return all context IDs from the root element (document order, de-duplicated)."""
         namespaces = {
             "xbrl": "http://www.xbrl.org/2003/instance",
         }
         context_elements = root.findall(".//xbrl:context", namespaces=namespaces)
-        return [elem.get("id") for elem in context_elements if elem.get("id")]
+        context_ids: List[str] = []
+        for elem in context_elements:
+            ctx_id = elem.get("id")
+            if ctx_id and ctx_id not in context_ids:
+                context_ids.append(ctx_id)
+        return context_ids
 
-    def _get_contexts_for_year(self, year_key: str, all_contexts: List[str]) -> List[str]:
+    def _get_contexts_for_year(
+        self, year_key: str, all_contexts: List[str], root: etree._Element
+    ) -> List[str]:
         """Return matching context IDs for a given year key."""
         if year_key not in self.CONTEXT_PATTERNS:
             return []
@@ -116,7 +123,7 @@ class EdinetStockDividendParser(BaseParser, XMLParserMixin):
                 if pattern in ctx_id:
                     matching.append(ctx_id)
                     break
-        return matching
+        return self.select_contexts(matching, all_contexts, root)
 
     def parse_single_year(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str], year_key: str

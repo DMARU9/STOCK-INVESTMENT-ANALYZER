@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: ソニーグループ株式会社 有価証券報告書（第108期、2024-04-01〜2025-03-31）
+        2025-06 提出（JPX/EDINET: 証券コード 6758、提出者 EDINET コード E02545）
+  構造: EDINET 有価証券報告書 XBRL の構造を最小限に再現。IFRS 適用企業は
+        jpigp_cor（IFRS タクソノミ）を使うため、現行の日本基準要素（jppfs_cor）では
+        売上高・営業利益を取得できない（PR6 で対応予定）。
+  数値: ソニー 2025年3月期 連結決算（IFRS）
+        - 売上高及び営業収益 12,967,187 百万円
+        - 営業利益 1,407,093 百万円
+        - 当期純利益 1,078,915 百万円
+        - EPS 174.41 円
+        - 営業CF 2,058,000 百万円
+        - 総資産 35,805,000 百万円
+        ※ 公表値の概数。実書類取得には EDINET サブスクリプションキーが必要。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jpigp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpigp/2024-12-31/jpigp_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02545-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-20</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02545-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02545-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+
+  <!-- IFRS 要素（現行パーサーは未対応: PR6 で対応予定） -->
+  <jpigp_cor:RevenueIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpigp_cor:RevenueIFRS>
+  <jpigp_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1407093000000</jpigp_cor:OperatingProfitLossIFRS>
+  <jpigp_cor:ProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1078915000000</jpigp_cor:ProfitLossIFRS>
+  <jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">2058000000000</jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS>
+  <jpigp_cor:BasicEarningsLossPerShareIFRS contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">174.41</jpigp_cor:BasicEarningsLossPerShareIFRS>
+  <jpigp_cor:TotalAssetsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">35805000000000</jpigp_cor:TotalAssetsIFRS>
+
+  <!-- 概要表には IFRS 企業でも共通の概要要素が出る -->
+  <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>
+
+</xbrli:xbrl>
