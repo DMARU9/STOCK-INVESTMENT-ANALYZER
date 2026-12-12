@@ -137,8 +137,11 @@ class EdinetAPIClient:
             "date": target_date.isoformat(),
             "type": doc_type,
         }
-        if subscription_key:
-            params["Subscription-Key"] = subscription_key
+        # キー無しでは EDINET が一覧を返さないため、無言で空を返す代わりに失敗として明示する
+        if not subscription_key:
+            raise RuntimeError("EDINET_SUBSCRIPTION_KEY is not set in settings")
+
+        params["Subscription-Key"] = subscription_key
 
         data = await self._request_json(
             "documents.json", params=params, headers=headers, session=session

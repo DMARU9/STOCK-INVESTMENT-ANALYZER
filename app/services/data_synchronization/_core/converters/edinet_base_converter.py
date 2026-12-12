@@ -92,6 +92,9 @@ class EdinetBaseConverter(BaseConverter[T], Generic[T]):
             "submission_date": meta.get("submission_date"),
             "period_end_date": period,
             "fiscal_year": fiscal_year,
+            # report_type は呼び出し側（update_service）が書類種別から決めて data に入れる。
+            # 未指定時は従来どおり "annual"（各サブクラスの _normalize_fields が上書きする）。
+            "report_type": data.get("report_type") or "annual",
         }
         model_kwargs.update(extra)
 

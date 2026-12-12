@@ -30,11 +30,16 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
     YEARS = ["current"]
 
     # コンテキスト候補パターン（balance_sheet は Instant ベース）
+    # 年次（CurrentYearInstant）＋四半期末（CurrentQuarterInstant）。
+    # 半期報告書の BS も半期末の Instant として入るため同一候補で拾える。
     CONTEXT_PATTERNS = {
         "current": [
             "CurrentYearInstant",
             "CurrentYearInstant_ConsolidatedMember",
             "CurrentYearInstant_NonConsolidatedMember",
+            "CurrentQuarterInstant",
+            "CurrentQuarterInstant_ConsolidatedMember",
+            "CurrentQuarterInstant_NonConsolidatedMember",
         ],
     }
 

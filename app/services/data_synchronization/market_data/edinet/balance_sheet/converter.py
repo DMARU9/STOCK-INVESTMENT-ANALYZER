@@ -41,7 +41,8 @@ class EdinetBalanceSheetConverter(EdinetBaseConverter[EdinetBalanceSheetCreate])
 
     def _normalize_fields(self, data: Dict[str, Any]) -> Dict[str, Any]:
         return {
-            "report_type": "annual",
+            # "annual" 固定せず、呼び出し側が付けた report_type を引き継ぐ（未指定時は annual）
+            "report_type": data.get("report_type") or "annual",
             "total_assets": self.to_decimal(data.get("total_assets")),
             "net_assets": self.to_decimal(data.get("net_assets")),
             "shareholders_equity": self.to_decimal(data.get("shareholders_equity")),

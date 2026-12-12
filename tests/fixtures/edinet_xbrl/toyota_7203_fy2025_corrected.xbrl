@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: 訂正有価証券報告書の XBRL 構造を最小限に再現したフィクスチャ（実書類そのものではない）。
+        年次フィクスチャ（toyota_7203_fy2025_jpgaap_consolidated.xbrl）の訂正後版。
+        net_sales が 48,036,717 百万円 → 50,000,000 百万円 に訂正されたことを再現する。
+  構造: 訂正報告書も年次報告書と同じ Context（CurrentYearDuration / CurrentYearInstant）を使う。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-09-30</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+  <xbrli:unit id="Pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>
+
+  <!-- 訂正後（連結）: net_sales = 50,000,000 百万円 -->
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">50000000000000</jppfs_cor:NetSales>
+  <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4795586000000</jppfs_cor:OperatingIncome>
+  <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4765086000000</jppfs_cor:ProfitLoss>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">369.24</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">93703140000000</jppfs_cor:Assets>
+  <jppfs_cor:NetAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">36709719000000</jppfs_cor:NetAssets>
+  <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">34460000000000</jppfs_cor:ShareholdersEquity>
+  <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant" unitRef="JPYShares" decimals="2">2796.03</jppfs_cor:NetAssetsPerShareSummary>
+  <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant" unitRef="Pure" decimals="1">0.368</jppfs_cor:EquityToAssetRatio>
+
+</xbrli:xbrl>

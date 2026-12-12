@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: 四半期報告書の XBRL 構造を最小限に再現したフィクスチャ（実書類そのものではない）。
+        トヨタ自動車 第122期 第1四半期（2025-04-01〜2025-06-30）の累計期間（YTD）の値を再現。
+  構造: 四半期報告書は CurrentQuarterDuration（当四半期累計 = 事業年度開始〜第1四半期末）Context を使う。
+        単四半期（3か月）の値ではなく、累計期間（YTD）の値が入る。
+  数値: 公表値の概数（第1四半期累計の連結売上高等を概ね再現）。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-08-08</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <!-- 四半期累計（YTD）: 事業年度開始 2025-04-01 〜 第1四半期末 2025-06-30 -->
+  <xbrli:context id="CurrentQuarterDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2025-06-30</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <!-- 第1四半期末時点（BS は Instant） -->
+  <xbrli:context id="CurrentQuarterInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-30</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+  <xbrli:unit id="Pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>
+
+  <!-- 連結（無印）: Q1 累計値 -->
+  <jppfs_cor:NetSales contextRef="CurrentQuarterDuration" unitRef="JPY" decimals="-6">12100000000000</jppfs_cor:NetSales>
+  <jppfs_cor:OperatingIncome contextRef="CurrentQuarterDuration" unitRef="JPY" decimals="-6">1150000000000</jppfs_cor:OperatingIncome>
+  <jppfs_cor:ProfitLoss contextRef="CurrentQuarterDuration" unitRef="JPY" decimals="-6">1100000000000</jppfs_cor:ProfitLoss>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentQuarterDuration" unitRef="JPYShares" decimals="2">85.00</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+
+  <jppfs_cor:Assets contextRef="CurrentQuarterInstant" unitRef="JPY" decimals="-6">95000000000000</jppfs_cor:Assets>
+  <jppfs_cor:NetAssets contextRef="CurrentQuarterInstant" unitRef="JPY" decimals="-6">37500000000000</jppfs_cor:NetAssets>
+  <jppfs_cor:ShareholdersEquity contextRef="CurrentQuarterInstant" unitRef="JPY" decimals="-6">35000000000000</jppfs_cor:ShareholdersEquity>
+  <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentQuarterInstant" unitRef="JPYShares" decimals="2">2850.00</jppfs_cor:NetAssetsPerShareSummary>
+  <jppfs_cor:EquityToAssetRatio contextRef="CurrentQuarterInstant" unitRef="Pure" decimals="1">0.37</jppfs_cor:EquityToAssetRatio>
+
+</xbrli:xbrl>

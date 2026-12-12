@@ -15,6 +15,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from lxml import etree
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.data_synchronization.market_data.edinet.common.doc_types import (
+    effective_doc_id,
+    report_type_for_doc,
+)
 from app.services.data_synchronization.market_data.edinet.download_service import (
     EdinetDownloadService,
 )
@@ -59,6 +63,8 @@ class EdinetAggregateUpdateService:
         sec_code: Optional[str] = None,
         submission_date: Optional[Any] = None,
         filer_name: Optional[str] = None,
+        report_type: Optional[str] = None,
+        save_doc_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """ダウンロードを一度だけ行い、パース→各パーサ実行→保存を行います.
 
@@ -67,7 +73,11 @@ class EdinetAggregateUpdateService:
         引数 `session` として渡してください。セーバはそのセッションを利用する前提です。
         """
         extracted_path: Optional[Path] = None
-        summary: Dict[str, Any] = {"doc_id": doc_id, "results": []}
+        summary: Dict[str, Any] = {
+            "doc_id": doc_id,
+            "saved_doc_id": save_doc_id or doc_id,
+            "results": [],
+        }
 
         try:
             ##########################################################
@@ -180,10 +190,11 @@ class EdinetAggregateUpdateService:
                                     continue
                                 enriched = {
                                     **year_data,
-                                    "doc_id": doc_id,
+                                    "doc_id": save_doc_id or doc_id,
                                     "sec_code": sec_code,
                                     "submission_date": submission_date,
                                     "filer_name": filer_name,
+                                    "report_type": report_type or "annual",
                                 }
                                 # normalize keys expected by converters
                                 # period_end_date は各パーサで正規化して返すため、ここでの補完は不要
@@ -197,10 +208,11 @@ class EdinetAggregateUpdateService:
                         else:
                             enriched = {
                                 **parsed,
-                                "doc_id": doc_id,
+                                "doc_id": save_doc_id or doc_id,
                                 "sec_code": sec_code,
                                 "submission_date": submission_date,
                                 "filer_name": filer_name,
+                                "report_type": report_type or "annual",
                             }
                             # period_end_date は各パーサで正規化して返すため、ここでの補完は不要
                             if enriched.get("submission_date") is not None:
@@ -212,7 +224,7 @@ class EdinetAggregateUpdateService:
                     else:
                         # フォールバック: 単一レコードとして変換を試みる
                         enriched = {
-                            "doc_id": doc_id,
+                            "doc_id": save_doc_id or doc_id,
                             "sec_code": sec_code,
                             "submission_date": submission_date,
                             "filer_name": filer_name,
@@ -310,23 +322,27 @@ class EdinetAggregateUpdateService:
         # ドキュメント検索・収集
         # - 指定期間の各日について EDINET API を呼び出し、対象となるドキュメントを収集します。
         # - ここでは `download_service.fetcher.search_documents` を日次で呼び出して
-        #   年次報告（docTypeCode == "120"）などの対象リストを作成します。
+        #   対象書類（年次・四半期・半期とその訂正報告書、取下げ・受益証券を除く）の
+        #   リストを作成します。種別判定は common.doc_types を共通化しています。
         ##########################################################
         all_documents: list[dict[str, Any]] = []
+        # 検索失敗日数（全滅時は status="failed" として可視化するため集計する）
+        search_failed_days = 0
+        searched_days = 0
         current_date = start_date
         _search_start = time.perf_counter()
         while current_date <= end_date:
             try:
                 docs = await self.download_service.search_documents(current_date)
-                annual_reports = [
+                searched_days += 1
+                target_reports = [
                     doc
                     for doc in docs
-                    if doc.get("docTypeCode") == "120"
-                    and doc.get("secCode") is not None
-                    and "受益証券" not in doc.get("docDescription", "")
+                    if doc.get("secCode") is not None and report_type_for_doc(doc) is not None
                 ]
-                all_documents.extend(annual_reports)
+                all_documents.extend(target_reports)
             except Exception:
+                search_failed_days += 1
                 logger.warning("Failed to search documents for %s", current_date)
             current_date += timedelta(days=1)
         _search_time = time.perf_counter() - _search_start
@@ -344,6 +360,9 @@ class EdinetAggregateUpdateService:
         ##########################################################
         total_docs = len(all_documents)
         if total_docs == 0:
+            # 「検索できたのに0件（正常な空）」と「検索できず0件（失敗）」を区別する。
+            # 1日以上検索に成功していれば正常な空、全滅なら失敗として扱う。
+            empty_status = "completed" if searched_days > 0 else "failed"
             logger.info(
                 "EDINET batch metrics",
                 extra={
@@ -356,11 +375,13 @@ class EdinetAggregateUpdateService:
                 },
             )
             return {
-                "status": "completed",
+                "status": empty_status,
                 "total_documents": 0,
                 "processed_documents": 0,
                 "saved_items": 0,
                 "failed_documents": 0,
+                "search_failed_days": search_failed_days,
+                "searched_days": searched_days,
             }
 
         processed_docs = 0
@@ -409,6 +430,8 @@ class EdinetAggregateUpdateService:
                                 sec_code=doc.get("secCode"),
                                 submission_date=doc.get("submitDateTime"),
                                 filer_name=doc.get("filerName"),
+                                report_type=report_type_for_doc(doc),
+                                save_doc_id=effective_doc_id(doc),
                             )
 
                             for r in summary.get("results", []):
@@ -472,6 +495,8 @@ class EdinetAggregateUpdateService:
                         sec_code=doc.get("secCode"),
                         submission_date=doc.get("submitDateTime"),
                         filer_name=doc.get("filerName"),
+                        report_type=report_type_for_doc(doc),
+                        save_doc_id=effective_doc_id(doc),
                     )
 
                     for r in summary.get("results", []):
@@ -565,6 +590,8 @@ class EdinetAggregateUpdateService:
             "failed_documents": failed_docs,
             "failed_documents_details": failed_docs_details,
             "dividend_metrics": dividend_metrics_result,
+            "search_failed_days": search_failed_days,
+            "searched_days": searched_days,
         }
         logger.info(
             "EDINET batch metrics",

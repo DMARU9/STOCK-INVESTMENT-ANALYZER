@@ -22,11 +22,15 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
     # YEARS = ["current", "prior1", "prior2", "prior3", "prior4"]
 
     # コンテキスト候補パターン（balance_sheet / profit_and_loss と互換性を持たせる）
+    # 年次 + 四半期累計（YTD）。半期は上期累計として CurrentQuarterDuration に入る。
     CONTEXT_PATTERNS = {
         "current": [
             "CurrentYearDuration",
             "CurrentYearDuration_ConsolidatedMember",
             "CurrentYearDuration_NonConsolidatedMember",
+            "CurrentQuarterDuration",
+            "CurrentQuarterDuration_ConsolidatedMember",
+            "CurrentQuarterDuration_NonConsolidatedMember",
         ],
     }
     # CONTEXT_PATTERNS = {

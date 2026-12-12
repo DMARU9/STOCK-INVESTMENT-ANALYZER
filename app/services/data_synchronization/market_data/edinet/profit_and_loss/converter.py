@@ -48,7 +48,8 @@ class EdinetProfitAndLossConverter(EdinetBaseConverter[EdinetProfitAndLossCreate
         if net_sales is None:
             net_sales = self.to_decimal(data.get("sales"))
         return {
-            "report_type": "annual",
+            # "annual" 固定せず、呼び出し側が付けた report_type を引き継ぐ（未指定時は annual）
+            "report_type": data.get("report_type") or "annual",
             "operating_income": operating_income,
             "net_sales": net_sales,
             "eps": self.to_decimal(data.get("eps")),

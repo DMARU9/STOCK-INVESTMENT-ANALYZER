@@ -30,7 +30,26 @@ JOBS: Sequence[str] = [
 ]
 
 
-def run_job(module: str) -> tuple[int, bool]:
+#: EDINET 日次バッチの追いつき日数（既定7日分）。--edinet-pending-days で変更可能。
+EDINET_PENDING_DAYS_DEFAULT = 7
+
+
+def pending_date_range(
+    end_date: date, days: int = EDINET_PENDING_DAYS_DEFAULT
+) -> tuple[date, date]:
+    """直近 `days` 日分（両端含む）の (start, end) を返す.
+
+    日次バッチが前日1日分しか見ないと、1日止まっただけで恒久的に欠落が残る。
+    upsert は冪等なので、毎回直近N日を再対象にしても安全に追いつく。
+    """
+    if days < 1:
+        raise ValueError("days must be >= 1")
+    return (end_date - timedelta(days=days - 1), end_date)
+
+
+def run_job(
+    module: str, edinet_pending_days: int = EDINET_PENDING_DAYS_DEFAULT
+) -> tuple[int, bool]:
     """指定したモジュールを現在の Python 実行環境で `-m` 実行する。
 
     標準出力 / 標準エラーはログに出す。
@@ -165,8 +184,9 @@ def run_job(module: str) -> tuple[int, bool]:
 
     # EDINET の既定引数を付与
     if module == "scripts.batch.batch_fetch_edinet_data":
-        yesterday = (date.today() - timedelta(days=1)).isoformat()
-        cmd += ["--start-date", yesterday, "--end-date", yesterday]
+        # 追いつき: 前日1日分ではなく直近N日分（既定7日）を毎回対象にする（upsert で冪等）
+        start, end = pending_date_range(date.today() - timedelta(days=1), days=edinet_pending_days)
+        cmd += ["--start-date", start.isoformat(), "--end-date", end.isoformat()]
 
     # RS の既定引数を付与
     if module == "scripts.batch.batch_run_relative_strength":
@@ -217,6 +237,12 @@ def main(argv: list[str] | None = None) -> int:
         help="ジョブが失敗した時点で残りのジョブを中止する（デフォルトは全ジョブを実行し、最後に非ゼロ終了）",
     )
     parser.add_argument(
+        "--edinet-pending-days",
+        type=int,
+        default=EDINET_PENDING_DAYS_DEFAULT,
+        help="EDINET 日次バッチが追いつく日数（既定: 7）。日付範囲を明示指定する入口は従来どおり有効",
+    )
+    parser.add_argument(
         "--jobs",
         nargs="*",
         help="実行するジョブのモジュール名一覧（デフォルトは組み込みジョブ）",
@@ -243,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
             logging.info("(dry-run) would run: %s", module)
             continue
 
-        rc, ran_rs_dates = run_job(module)
+        rc, ran_rs_dates = run_job(module, args.edinet_pending_days)
         if ran_rs_dates:
             relative_strength_run_by_stock_job = True
 

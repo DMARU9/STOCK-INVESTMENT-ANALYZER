@@ -47,8 +47,9 @@ class _MockSession:
 
 
 @pytest.mark.asyncio
-async def test_search_documents_returns_list():
+async def test_search_documents_returns_list(monkeypatch):
     """search_documents が結果のリストを返すことを確認する."""
+    monkeypatch.setenv("EDINET_SUBSCRIPTION_KEY", "dummy_key")
     data = {"results": [{"docID": "A1"}, {"docID": "A2"}]}
     resp = _MockResponse(json_data=data, status=200)
     session = _MockSession(resp)
@@ -75,7 +76,8 @@ async def test_download_document_returns_bytes(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_retry_on_failure_then_success():
+async def test_retry_on_failure_then_success(monkeypatch):
+    monkeypatch.setenv("EDINET_SUBSCRIPTION_KEY", "dummy_key")
     """最初の失敗の後に再試行が成功する振る舞いを確認する."""
     # first response fails, second succeeds
     resp_fail = _MockResponse(status=500)

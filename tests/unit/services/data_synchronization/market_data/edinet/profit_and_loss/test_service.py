@@ -252,6 +252,7 @@ async def test__search_documents_filters(monkeypatch):
         sec_code=None,
         submission_date=None,
         filer_name=None,
+        **kwargs,
     ):
         # return a success summary for docs with docID
         if doc_id:
@@ -331,6 +332,7 @@ async def test_fetch_multiple_profit_and_losses_counts(monkeypatch):
         sec_code=None,
         submission_date=None,
         filer_name=None,
+        **kwargs,
     ):
         try:
             res = await fake_process_document(doc_id, sec_code, submission_date, filer_name)
