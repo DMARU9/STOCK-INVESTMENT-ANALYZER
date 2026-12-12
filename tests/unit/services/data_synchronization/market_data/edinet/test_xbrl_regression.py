@@ -7,8 +7,9 @@
 - 連結（無印コンテキスト）が個別（NonConsolidatedMember）・セグメントより優先される
 - 連結判定が NonConsolidated を連結と誤判定しない
 - parser の is_consolidated が converter で正しくモデルへ格納される
-- IFRS 企業は現状未対応であることが明示される（PR6 で対応予定）
-- 銀行は売上高タグが異なることが明示される
+- IFRS 企業は jpigp_cor の要素（売上収益・営業利益・EPS・営業CF・資産等）から取得できる
+- 銀行の経常収益は売上とは別概念として net_sales に入れない
+- 証券など売上高を持たない業種は営業収益を net_sales に入れる
 - 単体のみ提出の企業は is_consolidated=False で判別できる
 """
 
@@ -38,13 +39,12 @@ from app.services.data_synchronization.market_data.edinet.stock_dividend.parser 
     EdinetStockDividendParser,
 )
 
-FIXTURES = (
-    Path(__file__).resolve().parents[6] / "tests" / "fixtures" / "edinet_xbrl"
-)
+FIXTURES = Path(__file__).resolve().parents[6] / "tests" / "fixtures" / "edinet_xbrl"
 
 TOYOTA = FIXTURES / "toyota_7203_fy2025_jpgaap_consolidated.xbrl"
 SONY_IFRS = FIXTURES / "sony_6758_fy2025_ifrs_consolidated.xbrl"
 MUFG_BANK = FIXTURES / "mufg_8306_fy2025_bank_consolidated.xbrl"
+NOMURA_SEC = FIXTURES / "nomura_8604_fy2025_securities_consolidated.xbrl"
 STANDALONE_ONLY = FIXTURES / "standalone_only_fy2025_jpgaap_nonconsolidated.xbrl"
 
 META = {
@@ -132,32 +132,57 @@ def test_toyota_dividend_prefers_consolidated() -> None:
 # --- IFRS 企業（現状未対応の明示）---
 
 
-def test_sony_ifrs_is_detected_as_consolidated_but_elements_unmapped() -> None:
-    """IFRS: 連結判定はできる。売上高は概要表要素で取れるが、営業利益・EPS は未対応（PR6 で対応予定）."""
+def test_sony_ifrs_extracts_pl_eps_and_cf_from_jpigp() -> None:
+    """IFRS: 連結判定・売上収益・営業利益・EPS・営業CF・資産を jpigp_cor から取得する."""
     result = _parse_with(EdinetProfitAndLossParser(), SONY_IFRS)
     current = result["current"]
 
     assert current["is_consolidated"] is True
-    # 概要表の共通要素（NetSalesSummaryOfBusinessResults）からは取得できる
+    assert current["candidate_contexts"] == "CurrentYearDuration"
+    # 公表値 売上高及び営業収益 12,967,187 百万円 / 営業利益 1,407,093 百万円 / EPS 174.41 円
     assert current["net_sales"] == pytest.approx(12_967_187_000_000, rel=1e-6)
-    # jpigp_cor（IFRS タクソノミ）の営業利益・EPS は現行の XBRL_TAGS に無い
-    assert current["operating_income"] is None
-    assert current["eps"] is None
+    assert current["operating_income"] == pytest.approx(1_407_093_000_000, rel=1e-6)
+    assert current["eps"] == pytest.approx(174.41, rel=1e-6)
+
+    cf = _parse_with(EdinetCashFlowStatementParser(), SONY_IFRS)["current"]
+    assert cf["operating_cf"] == pytest.approx(2_058_000_000_000, rel=1e-6)
+
+    bs = _parse_with(EdinetBalanceSheetParser(), SONY_IFRS)["current"]
+    assert bs["total_assets"] == pytest.approx(35_805_000_000_000, rel=1e-6)
+    assert bs["net_assets"] == pytest.approx(12_000_000_000_000, rel=1e-6)
+    assert bs["shareholders_equity"] == pytest.approx(11_000_000_000_000, rel=1e-6)
 
 
 # --- 銀行業 ---
 
 
-def test_mufg_bank_uses_ordinary_income_as_net_sales() -> None:
-    """銀行: 売上高は経常収益（OrdinaryIncome）タグで取得し、連結コンテキストを選ぶ."""
+def test_mufg_bank_ordinary_income_is_not_net_sales() -> None:
+    """銀行: 経常収益は売上とは別概念のため net_sales には入れない（連結コンテキストは選ぶ）."""
     result = _parse_with(EdinetProfitAndLossParser(), MUFG_BANK)
     current = result["current"]
 
     assert current["is_consolidated"] is True
     assert current["candidate_contexts"] == "CurrentYearDuration"
-    # 経常収益 9,700,000 百万円（個別 3,000,000 百万円ではない）
-    assert current["net_sales"] == pytest.approx(9_700_000_000_000, rel=1e-6)
-    assert current["net_sales"] != pytest.approx(3_000_000_000_000)
+    # 経常収益 9,700,000 百万円（連結）は net_sales に入れない
+    assert current["net_sales"] is None
+    assert current["eps"] == pytest.approx(150.00, rel=1e-6)
+
+
+# --- 営業収益系業種（証券）---
+
+
+def test_nomura_securities_uses_operating_revenue() -> None:
+    """証券: 売上高の代わりに営業収益（OperatingRevenueSEC）を net_sales に入れる."""
+    result = _parse_with(EdinetProfitAndLossParser(), NOMURA_SEC)
+    current = result["current"]
+
+    assert current["is_consolidated"] is True
+    assert current["candidate_contexts"] == "CurrentYearDuration"
+    # 公表値 営業収益 4,736,743 百万円（個別 1,500,000 百万円ではない）
+    assert current["net_sales"] == pytest.approx(4_736_743_000_000, rel=1e-6)
+    assert current["net_sales"] != pytest.approx(1_500_000_000_000)
+    # 経常利益は売上ではないので入れない
+    assert current["eps"] == pytest.approx(115.3, rel=1e-6)
 
 
 # --- 単体のみ提出 ---

@@ -78,7 +78,7 @@
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">369.24</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
   <jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">90</jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults>
 
-  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">93703140000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">93703140000000</jppfs_cor:Assets>
   <jppfs_cor:NetAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">36709719000000</jppfs_cor:NetAssets>
   <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">34460000000000</jppfs_cor:ShareholdersEquity>
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant" unitRef="JPYShares" decimals="2">2796.03</jppfs_cor:NetAssetsPerShareSummary>
@@ -91,7 +91,7 @@
   <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">900000000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPYShares" decimals="2">110.05</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
 
-  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">50000000000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">50000000000000</jppfs_cor:Assets>
   <jppfs_cor:NetAssets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">18000000000000</jppfs_cor:NetAssets>
   <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">17000000000000</jppfs_cor:ShareholdersEquity>
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPYShares" decimals="2">1400.00</jppfs_cor:NetAssetsPerShareSummary>

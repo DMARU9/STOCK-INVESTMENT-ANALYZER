@@ -57,9 +57,14 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
     #     ],
     # }
 
+    # 優先順位: 上から順に試し、最初に値が取れた候補を採用する（決定的）。
+    # 日本基準 → IFRS の順。要素名は EDINET タクソノミ 2026-12-01 の
+    # jppfs_cor_2026-12-01.xsd / jpigp_cor_2026-12-01.xsd で実在を確認済み。
     XBRL_TAGS = {
         "operating_cf": [
             "jppfs_cor:NetCashProvidedByUsedInOperatingActivities",
+            # IFRS（営業活動によるキャッシュ・フロー）
+            "jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS",
         ]
     }
 

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: 野村ホールディングス株式会社 有価証券報告書 第125期（2024-04-01〜2025-03-31）
+        2025-06 提出（証券コード 8604、EDINET コード E02689）
+  構造: EDINET 有価証券報告書 XBRL の構造を最小限に再現（実書類そのものではない）。
+        証券業は売上高ではなく「営業収益」で開示するケースを再現する。
+  数値: 野村フィナンシャル・グループ 2025年3月期 連結決算の公表値（株探 kabutan.jp 掲載の
+        通期業績推移、単位 百万円）から、円換算した代表値
+        - 営業収益 4,736,743 百万円
+        - 経常利益 471,964 百万円
+        - 親会社株主に帰属する当期純利益 340,736 百万円
+        - 1株当たり当期純利益 115.3 円
+        ※ 公表値の概数。実書類取得には EDINET サブスクリプションキーが必要なため、
+          本フィクスチャは実書類の構造を再現したもの。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02689-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-20</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02689-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02689-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02689-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+
+  <!-- 証券業は売上高ではなく営業収益で開示する -->
+  <jppfs_cor:OperatingRevenueSEC contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4736743000000</jppfs_cor:OperatingRevenueSEC>
+  <!-- 経常利益（収益ではない） -->
+  <jppfs_cor:OrdinaryIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">471964000000</jppfs_cor:OrdinaryIncome>
+  <jppfs_cor:ProfitLossAttributableToOwnersOfParent contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">340736000000</jppfs_cor:ProfitLossAttributableToOwnersOfParent>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="1">115.3</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">55553000000000</jppfs_cor:Assets>
+
+  <!-- 概要表の営業収益（連結）と、個別の営業収益（誤って選ばれると値が変わる） -->
+  <jpcrp_cor:OperatingRevenue1SummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4736743000000</jpcrp_cor:OperatingRevenue1SummaryOfBusinessResults>
+  <jpcrp_cor:OperatingRevenue1SummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1500000000000</jpcrp_cor:OperatingRevenue1SummaryOfBusinessResults>
+
+</xbrli:xbrl>
