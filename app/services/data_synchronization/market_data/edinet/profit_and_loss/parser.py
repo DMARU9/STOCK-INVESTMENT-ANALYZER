@@ -67,20 +67,50 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
     # }
 
     # XBRLタグの候補マッピング
+    #
+    # 優先順位（決定的）: 各指標のリストは上から順に試し、最初に値が取れた候補を採用する。
+    # 会計基準は 日本基準（jppfs_cor）→ IFRS（jpigp_cor）→ 概要表（jpcrp_cor）の順。
+    # 1社の書類で両方が立つことは実務上ないが、概要表は営業利益を持たず、
+    # IFRS 企業でも概要表の売上高だけは出るため、財務諸表の要素を概要表より優先する。
+    # 最終手段として、数値が取れた候補のうち最初の 1 つを返す（extract_numeric_from_xbrl）。
+    #
+    # 要素名は EDINET タクソノミ 2026-12-01（下の XSD パス）で実在を確認済み:
+    #   jppfs_cor_2026-12-01.xsd / jpigp_cor_2026-12-01.xsd / jpcrp_cor_2026-12-01.xsd
     XBRL_TAGS = {
         "eps": [
+            # 日本基準・IFRS 共通の概要表要素（表示は「1株当たり当期純利益」）
             "jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults",
+            # IFRS 財務諸表の基本 EPS
+            "jpigp_cor:BasicEarningsLossPerShareIFRS",
         ],
         # map to new semantic name `operating_income` (営業利益)
         "operating_income": [
             "jppfs_cor:OperatingIncome",
+            "jpigp_cor:OperatingProfitLossIFRS",
         ],
         # 売上高（Net Sales）
         "net_sales": [
+            # 日本基準
             "jppfs_cor:NetSales",
+            # IFRS（売上収益）
+            "jpigp_cor:RevenueIFRS",
+            "jpigp_cor:NetSalesIFRS",
+            # 概要表
             "jpcrp_cor:NetSalesSummaryOfBusinessResults",
-            # 銀行関連の売上高は以下の固有タグ
-            "jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults",
+            "jpcrp_cor:OperatingRevenue1SummaryOfBusinessResults",
+            # 売上高を持たない業種（証券・保険・銀行など）の営業収益。
+            # 銀行の経常収益（OrdinaryIncomeBNK）は売上とは別概念なので含めない。
+            "jppfs_cor:OperatingRevenueSEC",
+            "jppfs_cor:NetOperatingRevenueSEC",
+            "jppfs_cor:OperatingRevenueELE",
+            "jppfs_cor:OperatingRevenueFND",
+            "jppfs_cor:OperatingRevenueINV",
+            "jppfs_cor:OperatingRevenueIVT",
+            "jppfs_cor:OperatingRevenueCMD",
+            "jppfs_cor:OperatingRevenueCNA",
+            "jppfs_cor:OperatingRevenueSPF",
+            "jppfs_cor:OperatingIncomeINS",
+            "jppfs_cor:GrossOperatingRevenue",
         ],
     }
 

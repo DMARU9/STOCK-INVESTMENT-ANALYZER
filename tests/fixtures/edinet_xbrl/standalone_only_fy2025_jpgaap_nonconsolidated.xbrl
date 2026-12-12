@@ -40,6 +40,6 @@
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">250.00</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
   <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration" unitRef="JPY" decimals="-3">400000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
 
-  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-3">8000000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-3">8000000000</jppfs_cor:Assets>
 
 </xbrli:xbrl>

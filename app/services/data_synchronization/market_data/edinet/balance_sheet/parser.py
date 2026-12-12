@@ -39,17 +39,27 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
     }
 
     # XBRLタグの候補マッピング
+    #
+    # 優先順位（決定的）: 各指標のリストは上から順に試し、最初に値が取れた候補を採用する。
+    # 日本基準（jppfs_cor）→ IFRS（jpigp_cor）→ 概要表（jpcrp_cor）の順。
+    # 要素名は EDINET タクソノミ 2026-12-01 の
+    # jppfs_cor_2026-12-01.xsd / jpigp_cor_2026-12-01.xsd / jpcrp_cor_2026-12-01.xsd で実在を確認済み。
     XBRL_TAGS = {
         "total_assets": [
-            "jppfs_cor:TotalAssets",
+            "jppfs_cor:Assets",
+            "jpigp_cor:AssetsIFRS",
             "jpcrp_cor:TotalAssetsSummaryOfBusinessResults",
         ],
         "net_assets": [
             "jppfs_cor:NetAssets",
+            "jpigp_cor:EquityIFRS",
             "jpcrp_cor:NetAssetsSummaryOfBusinessResults",
         ],
         "shareholders_equity": [
             "jppfs_cor:ShareholdersEquity",
+            # IFRS には「株主資本」に対応する単一要素が無いため、
+            # 親会社の所有者に帰属する持分を入れる
+            "jpigp_cor:EquityAttributableToOwnersOfParentIFRS",
             "jpcrp_cor:ShareholdersEquitySummaryOfBusinessResults",
         ],
         "bps": [

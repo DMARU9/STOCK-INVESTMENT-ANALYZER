@@ -3,8 +3,8 @@
   出典: ソニーグループ株式会社 有価証券報告書（第108期、2024-04-01〜2025-03-31）
         2025-06 提出（JPX/EDINET: 証券コード 6758、提出者 EDINET コード E02545）
   構造: EDINET 有価証券報告書 XBRL の構造を最小限に再現。IFRS 適用企業は
-        jpigp_cor（IFRS タクソノミ）を使うため、現行の日本基準要素（jppfs_cor）では
-        売上高・営業利益を取得できない（PR6 で対応予定）。
+        jpigp_cor（IFRS タクソノミ）を使うため、パーサーの IFRS 要素対応
+        （PR6: jpigp_cor の売上収益・営業利益・EPS・営業CF・資産等）を検証する。
   数値: ソニー 2025年3月期 連結決算（IFRS）
         - 売上高及び営業収益 12,967,187 百万円
         - 営業利益 1,407,093 百万円
@@ -44,13 +44,15 @@
     <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
   </xbrli:divide></xbrli:unit>
 
-  <!-- IFRS 要素（現行パーサーは未対応: PR6 で対応予定） -->
+  <!-- IFRS 要素（jpigp_cor）。要素名は EDINET タクソノミ 2026-12-01 で実在確認済み -->
   <jpigp_cor:RevenueIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpigp_cor:RevenueIFRS>
   <jpigp_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1407093000000</jpigp_cor:OperatingProfitLossIFRS>
   <jpigp_cor:ProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1078915000000</jpigp_cor:ProfitLossIFRS>
   <jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">2058000000000</jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS>
   <jpigp_cor:BasicEarningsLossPerShareIFRS contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">174.41</jpigp_cor:BasicEarningsLossPerShareIFRS>
-  <jpigp_cor:TotalAssetsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">35805000000000</jpigp_cor:TotalAssetsIFRS>
+  <jpigp_cor:AssetsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">35805000000000</jpigp_cor:AssetsIFRS>
+  <jpigp_cor:EquityIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">12000000000000</jpigp_cor:EquityIFRS>
+  <jpigp_cor:EquityAttributableToOwnersOfParentIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">11000000000000</jpigp_cor:EquityAttributableToOwnersOfParentIFRS>
 
   <!-- 概要表には IFRS 企業でも共通の概要要素が出る -->
   <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>

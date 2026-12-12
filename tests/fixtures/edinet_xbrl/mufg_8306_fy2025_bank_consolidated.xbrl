@@ -3,7 +3,9 @@
   出典: 株式会社三菱UFJフィナンシャル・グループ 有価証券報告書（第20期、2024-04-01〜2025-03-31）
         2025-06 提出（JPX/EDINET: 証券コード 8306、提出者 EDINET コード E03557）
   構造: 銀行業は売上高タグが jppfs_cor:NetSales ではなく
-        jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults（経常収益）になる構造を再現。
+        jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults / jppfs_cor:OrdinaryIncomeBNK
+        （経常収益）になる構造を再現。経常収益は売上とは別概念のため、パーサーは
+        net_sales に入れない（PR6 で整理）。
   数値: 三菱UFJ FG 2025年3月期 連結決算の概数
         - 経常収益 9,700,000 百万円
         - 経常利益 2,000,000 百万円
@@ -52,15 +54,17 @@
     <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
   </xbrli:divide></xbrli:unit>
 
-  <!-- 銀行は売上高の代わりに経常収益 -->
+  <!-- 銀行は売上高の代わりに経常収益。経常収益は売上とは別概念なので net_sales には入れない -->
   <jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">9700000000000</jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults>
-  <jppfs_cor:OrdinaryProfit contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">2000000000000</jppfs_cor:OrdinaryProfit>
+  <jppfs_cor:OrdinaryIncomeBNK contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">9700000000000</jppfs_cor:OrdinaryIncomeBNK>
+  <jppfs_cor:OrdinaryIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">2000000000000</jppfs_cor:OrdinaryIncome>
   <jppfs_cor:ProfitLossAttributableToOwnersOfParent contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1800000000000</jppfs_cor:ProfitLossAttributableToOwnersOfParent>
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">150.00</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
 
-  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">400000000000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">400000000000000</jppfs_cor:Assets>
 
   <!-- 個別: 誤って選ばれると経常収益が変わる -->
   <jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">3000000000000</jpcrp_cor:OrdinaryIncomeSummaryOfBusinessResults>
+  <jppfs_cor:OrdinaryIncomeBNK contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">3000000000000</jppfs_cor:OrdinaryIncomeBNK>
 
 </xbrli:xbrl>
