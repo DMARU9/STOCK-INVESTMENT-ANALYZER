@@ -43,23 +43,24 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip
-        uses: actions/cache@v4
+      # poetry は公式インストーラ（隔離環境）で入れる。pip でプロジェクトと
+      # 同じ Python 環境へ入れると、プロジェクト依存のインストール時に
+      # poetry 自身の依存（virtualenv/distlib/filelock 等）が上書き・
+      # ダウングレードされ、poetry が壊れる（Python 3.14 で
+      # distlib.resources が見つからないエラーとして再発した）。
+      # バージョンは poetry.lock を生成した Poetry に合わせる。
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
         with:
-          path: |
-            ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('**/poetry.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-${{ matrix.python-version }}-
+          version: 2.2.1
+          virtualenvs-create: true
+          virtualenvs-in-project: true
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          # Python 3.14 では poetry がビルド環境用に作る virtualenv が
-          # distlib を見つけられず edinet-xbrl のインストールに失敗する。
-          # distlib を明示的に入れて同梱 pip に頼らないようにする。
-          pip install poetry distlib
-          poetry config virtualenvs.create false
+          # プロジェクト依存は in-project の .venv へ入れる。
+          # システム環境へ入れる（virtualenvs.create false）と poetry の
+          # 環境と混ざり、poetry の依存を壊すため隔離を保つ。
           poetry install --no-root --no-interaction --no-ansi --with dev
 
       - name: Setup SQLite database
@@ -95,23 +96,24 @@ jobs:
         with:
           python-version: 3.14
 
-      - name: Cache pip
-        uses: actions/cache@v4
+      # poetry は公式インストーラ（隔離環境）で入れる。pip でプロジェクトと
+      # 同じ Python 環境へ入れると、プロジェクト依存のインストール時に
+      # poetry 自身の依存（virtualenv/distlib/filelock 等）が上書き・
+      # ダウングレードされ、poetry が壊れる（Python 3.14 で
+      # distlib.resources が見つからないエラーとして再発した）。
+      # バージョンは poetry.lock を生成した Poetry に合わせる。
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
         with:
-          path: |
-            ~/.cache/pip
-          key: ${{ runner.os }}-pip-mypy-${{ hashFiles('**/poetry.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-mypy-
+          version: 2.2.1
+          virtualenvs-create: true
+          virtualenvs-in-project: true
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          # Python 3.14 では poetry がビルド環境用に作る virtualenv が
-          # distlib を見つけられず edinet-xbrl のインストールに失敗する。
-          # distlib を明示的に入れて同梱 pip に頼らないようにする。
-          pip install poetry distlib
-          poetry config virtualenvs.create false
+          # プロジェクト依存は in-project の .venv へ入れる。
+          # システム環境へ入れる（virtualenvs.create false）と poetry の
+          # 環境と混ざり、poetry の依存を壊すため隔離を保つ。
           poetry install --no-root --no-interaction --no-ansi --with dev
 
       - name: Run mypy

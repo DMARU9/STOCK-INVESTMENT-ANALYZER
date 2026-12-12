@@ -35,5 +35,5 @@ def test_parse_root_extracts_dividend_and_period():
     assert "CurrentYearDuration" in all_contexts
 
     # Test context matching for year
-    contexts = parser._get_contexts_for_year("current", all_contexts)
+    contexts = parser._get_contexts_for_year("current", all_contexts, root)
     assert len(contexts) > 0

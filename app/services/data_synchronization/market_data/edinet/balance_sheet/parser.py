@@ -73,7 +73,7 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
         result: Dict[str, Any] = {}
         # 現行年度分のデータを取得
         for year_key in self.YEARS:
-            year_contexts = self._get_contexts_for_year(year_key, all_contexts)
+            year_contexts = self._get_contexts_for_year(year_key, all_contexts, root)
             if year_contexts:
                 result[year_key] = self.parse_single_year(
                     parsed_xbrl, root, year_contexts, year_key
@@ -98,17 +98,10 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
             return True
         return False
 
-    def _get_all_available_contexts(self, root: etree._Element) -> List[str]:
-        """XBRL ルート要素から利用可能な contextRef をすべて抽出して返す."""
-        context_refs = set()
-        for elem in root.xpath(".//*[@contextRef]"):
-            ref = elem.get("contextRef")
-            if ref:
-                context_refs.add(ref)
-        return list(context_refs)
-
-    def _get_contexts_for_year(self, year_key: str, all_contexts: List[str]) -> List[str]:
-        """特定年度で利用・マッチするコンテキスト群を返す."""
+    def _get_contexts_for_year(
+        self, year_key: str, all_contexts: List[str], root: etree._Element
+    ) -> List[str]:
+        """特定年度で利用・マッチするコンテキスト群を連結優先・member除外で返す."""
         patterns = self.CONTEXT_PATTERNS.get(year_key, [])
         matched_contexts = []
 
@@ -117,7 +110,7 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
                 if pattern in context:
                     # Collect all contexts that contain the pattern
                     matched_contexts.append(context)
-        return matched_contexts
+        return self.select_contexts(matched_contexts, all_contexts, root)
 
     def parse_single_year(
         self,
@@ -161,7 +154,9 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
             "equity_ratio": equity_ratio,
             "period_end": period_end,
             "period_end_date": period_end_date,
-            "consolidation": consolidation,
+            "is_consolidated": consolidation,
+            # 実際に優先使用したコンテキスト（連結厳密化の結果を判別できるようにする）
+            "candidate_contexts": contexts[0] if contexts else None,
         }
 
     def extract_total_assets(

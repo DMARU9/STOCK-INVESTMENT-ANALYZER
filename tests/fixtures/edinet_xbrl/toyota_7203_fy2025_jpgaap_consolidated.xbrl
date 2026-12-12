@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: トヨタ自動車株式会社 有価証券報告書（第121期、2024-04-01〜2025-03-31）
+        2025-06 提出（JPX/EDINET: 証券コード 7203、提出者 EDINET コード E02144）
+  構造: EDINET 有価証券報告書 XBRL の構造を最小限に再現（実書類そのものではない）。
+        連結（無印）と個別（NonConsolidatedMember）の両コンテキストを持ち、
+        売上高は公開値「自動車事業の売上高 広義の連結ベース」が単体と大きく異なる状況を再現する。
+  数値: トヨタ 2025年3月期 連結決算（IFRS ベースの公表値のうち、円換算した代表値）
+        - 連結売上高 48,036,717 百万円
+        - 連結営業利益 4,795,586 百万円
+        - 連結当期純利益 4,765,086 百万円
+        - 連結EPS 369.24 円
+        - 連結営業CF 4,119,863 百万円
+        - 連結総資産 93,703,140 百万円
+        - 連結純資産 36,709,719 百万円
+        - 連結自己資本比率 36.8 %
+        - 連結BPS 2,796.03 円
+        - 年間配当 90 円
+        ※ 公表値の概数。実書類取得には EDINET サブスクリプションキーが必要なため、
+          本フィクスチャは実書類の構造を再現したもの。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-20</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+  <xbrli:unit id="Pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>
+
+  <!-- 連結（無印コンテキスト） -->
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036717000000</jppfs_cor:NetSales>
+  <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4795586000000</jppfs_cor:OperatingIncome>
+  <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4765086000000</jppfs_cor:ProfitLoss>
+  <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4119863000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">369.24</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+  <jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">90</jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults>
+
+  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">93703140000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:NetAssets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">36709719000000</jppfs_cor:NetAssets>
+  <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">34460000000000</jppfs_cor:ShareholdersEquity>
+  <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant" unitRef="JPYShares" decimals="2">2796.03</jppfs_cor:NetAssetsPerShareSummary>
+  <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant" unitRef="Pure" decimals="1">0.368</jppfs_cor:EquityToAssetRatio>
+
+  <!-- 個別（NonConsolidatedMember）: 誤って選ばれると単体値になる -->
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">18280000000000</jppfs_cor:NetSales>
+  <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1200000000000</jppfs_cor:OperatingIncome>
+  <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1500000000000</jppfs_cor:ProfitLoss>
+  <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">900000000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPYShares" decimals="2">110.05</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+
+  <jppfs_cor:TotalAssets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">50000000000000</jppfs_cor:TotalAssets>
+  <jppfs_cor:NetAssets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">18000000000000</jppfs_cor:NetAssets>
+  <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">17000000000000</jppfs_cor:ShareholdersEquity>
+  <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPYShares" decimals="2">1400.00</jppfs_cor:NetAssetsPerShareSummary>
+  <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Pure" decimals="1">0.34</jppfs_cor:EquityToAssetRatio>
+
+  <!-- セグメント（member付き）: 除外されるべき -->
+  <xbrli:context id="CurrentYearDuration_SegmentMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:SegmentAxis">jpcrp_cor:AutomotiveSegmentMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_SegmentMember" unitRef="JPY" decimals="-6">38000000000000</jppfs_cor:NetSales>
+
+</xbrli:xbrl>

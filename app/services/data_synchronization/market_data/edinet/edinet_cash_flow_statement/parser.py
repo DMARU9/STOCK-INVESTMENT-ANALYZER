@@ -69,29 +69,23 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
 
         result: Dict[str, Any] = {}
         for year_key in self.YEARS:
-            contexts = self._get_contexts_for_year(year_key, all_contexts)
+            contexts = self._get_contexts_for_year(year_key, all_contexts, root)
             if contexts:
                 result[year_key] = self.parse_single_year(parsed_xbrl, root, contexts, year_key)
             else:
                 result[year_key] = None
         return result
 
-    def _get_all_available_contexts(self, root: etree._Element) -> List[str]:
-        context_refs = set()
-        for elem in root.xpath(".//*[@contextRef]"):
-            ref = elem.get("contextRef")
-            if ref:
-                context_refs.add(ref)
-        return list(context_refs)
-
-    def _get_contexts_for_year(self, year_key: str, all_contexts: List[str]) -> List[str]:
+    def _get_contexts_for_year(
+        self, year_key: str, all_contexts: List[str], root: etree._Element
+    ) -> List[str]:
         patterns = self.CONTEXT_PATTERNS.get(year_key, [])
         prioritized: List[str] = []
         for pattern in patterns:
-            for ctx in sorted(all_contexts):
+            for ctx in all_contexts:
                 if pattern in ctx and ctx not in prioritized:
                     prioritized.append(ctx)
-        return prioritized
+        return self.select_contexts(prioritized, all_contexts, root)
 
     def parse_single_year(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str], year_key: str
@@ -124,7 +118,9 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
             "operating_cf": operating_cf,
             "period_end": period_end,
             "period_end_date": period_end_date,
-            "consolidation": consolidation,
+            "is_consolidated": consolidation,
+            # 実際に優先使用したコンテキスト（連結厳密化の結果を判別できるようにする）
+            "candidate_contexts": contexts[0] if contexts else None,
         }
 
     def validate_data(self, data: Any) -> bool:
