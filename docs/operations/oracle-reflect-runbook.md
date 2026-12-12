@@ -172,24 +172,43 @@ crontab -l                 # 内容を確認
 
 次回の実行を待ち、ログにバッチの成功が出ることを確認します（PATH 修正済み・JPX 404 は PR1 で修正済み）。
 
-## 7. cron ログ（約 240MB）の扱い
+## 7. cron ログのローテーション（50MB）
 
-肥大したログを圧縮・ローテートします。**いきなり削除しない** でください（障害調査に使う可能性）。
+cron の追記リダイレクト（`>> logs/cron_batch.log 2>&1`）で開かれたログは、実行中に
+ファイルを差し替えても効きません（cron が開いた fd は元の inode を指し続ける）。
+そのため **バッチ実行前に起動ラッパーがサイズを確認して退避する** 方式にします
+（`scripts/batch/rotate_log.py`）。
+
+- 閾値: **50MB**（`DEFAULT_MAX_BYTES`）
+- 方式: 50MB を超えていたら `cron_batch.log.YYYYMMDD-HHMMSS` にリネームして gzip 圧縮。
+  cron は次の実行から新しい `cron_batch.log` に追記する
+- 世代管理: gzip 済みは **最新 7 個** まで保持し、古い世代は削除（`DEFAULT_KEEP`、約 7 週間分）
+
+### crontab の書き方
+
+ローテーションを先に実行してから、バッチ本体を同じ行で起動します。
+
+```bash
+# 1 行で: ローテート（50MB 超なら退避）→ ランナー実行 → 追記リダイレクト
+30 3 * * * cd ~/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.runner >> logs/cron_batch.log 2>&1
+```
+
+- `rotate_log` は失敗してもバッチ本体を止めない（`;` で繋ぐ）。
+- `rotate.log` はローテーション自体の記録用（小さい）。不要なら `/dev/null` へ。
+- 手動で試す場合:
+  ```bash
+  .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log --max-bytes 1048576 --keep 3
+  ls -lh logs/   # cron_batch.log.YYYYMMDD-HHMMSS.gz ができ、cron_batch.log は消える（次回の >> で再作成）
+  ```
+
+### 既存の肥大ログ（約 240MB）の初回処理
+
+導入時に一度だけ手動で処理します。**いきなり削除しない** でください（障害調査に使う可能性）。
 
 ```bash
 ls -lh ~/logs/*.log ~/logs/cron* 2>/dev/null
-# 中身を少し確認（直近の実行結果）
-tail -n 100 ~/logs/cron.log
-# 圧縮して保存
-gzip ~/logs/cron.log          # cron.log.gz が残る
-```
-
-- cron の出力先が同じファイルなら、cron 再開後も同じ名前で追記されます。
-- 定期的に肥大しないようにするには、cron 行にローテートを入れるか logrotate を設定:
-
-```
-# crontab 例: 週次で 10MB 超ならローテート
-0 3 * * 0 [ $(stat -c%s ~/logs/cron.log 2>/dev/null || echo 0) -gt 10485760 ] && mv ~/logs/cron.log ~/logs/cron.log.$(date +\%Y\%m\%d) && gzip ~/logs/cron.log.*
+tail -n 100 ~/logs/cron_batch.log   # 直近の実行結果を確認
+gzip ~/logs/cron_batch.log          # cron_batch.log.gz が残る（次回実行で新規ファイルに追記）
 ```
 
 ## yfinance の制約（実測 2026-12-11）

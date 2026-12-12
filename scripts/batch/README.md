@@ -11,6 +11,7 @@
 - `batch_fetch_edinet_data.py` : EDINET データを取得するバッチ（`--start-date`/`--end-date` が必須）。ランナーは既定で前日を指定して呼び出します。
 - `batch_run_screening.py` : スクリーニング処理を実行するバッチ（ScreeningService を使用）。
 - `batch_dividend_yield_monitoring.py` / `batch_dividend_yield_history.py` : 配当利回り関連の監視・履歴処理バッチ。
+- `rotate_log.py` : cron バッチログのローテーション（50MB 超で gzip 退避、最新 7 世代保持）。cron 行の先頭で実行します（`python -m scripts.batch.rotate_log --log-file logs/cron_batch.log`）。cron の書き方は `docs/operations/oracle-reflect-runbook.md` の「cron ログのローテーション」を参照。
 
 - `initial_only_update_stock_master_and_prices.py` : プロジェクトの初回セットアップ時にのみ実行することを意図したスクリプト。銘柄マスタを全取得して保存し、全銘柄の `1d` 株価を取得してDBに保存します（大規模処理のため通常運用では実行しないでください）。
 

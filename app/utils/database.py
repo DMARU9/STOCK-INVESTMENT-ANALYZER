@@ -29,6 +29,44 @@ from app.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _normalize_sqlite_url(url: str) -> str:
+    """SQLite の絶対パス URL を 4 スラッシュ形式に正規化する.
+
+    SQLAlchemy の SQLite URL は ``sqlite+aiosqlite:///`` の後にパスが続きます。
+    パスが絶対パス（``/...`` で始まる）の場合、3 スラッシュのままだと
+    ``//...`` がネットワークパス（ホスト名）として解釈され、相対パス扱いで
+    ``unable to open database file`` になります。先頭が ``/`` のときは
+    スラッシュを 1 本足して ``sqlite+aiosqlite:////...`` にします。
+
+    ``./`` 付き・``~/`` 付き・ディレクトリを含まない単なるファイル名などの相対パス、
+    既に 4 スラッシュの URL、Windows ドライブパス（``F:/...``）は変更しません。
+
+    Args:
+        url: ``sqlite``/``sqlite+<driver>`` スキームの接続 URL
+
+    Returns:
+        str: 正規化後の URL（SQLite 以外はそのまま）
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep or not scheme.startswith("sqlite"):
+        return url
+    # rest は「区切りの 1 本 + パス」。
+    if not rest.startswith("/"):
+        return url
+    path = rest[1:]
+    # 既に 4 スラッシュ（先頭が "/"）・明示的な相対パス（"./"・"~/"）・
+    # Windows ドライブパス（"F:/..."）は変更しない。
+    if path.startswith(("/", ".", "~")):
+        return url
+    if len(path) >= 2 and path[1] == ":":
+        return url
+    # ディレクトリを含むパス（"tmp/app.db"）は絶対パス指定とみなして 4 スラッシュに。
+    # 単なるファイル名（"relative.db"）は相対パス指定としてそのまま残す。
+    if "/" not in path:
+        return url
+    return f"{scheme}:///{rest}"
+
+
 def get_database_url() -> str:
     """
     データベース接続URLを取得.
@@ -61,7 +99,7 @@ def get_database_url() -> str:
             if not full_url.startswith("sqlite+"):
                 # 最初の 'sqlite://' を 'sqlite+aiosqlite://' に置換します
                 full_url = full_url.replace("sqlite://", "sqlite+aiosqlite://", 1)
-        return full_url
+        return _normalize_sqlite_url(full_url)
 
     # `DATABASE_URL` を必須とします。SQLite の場合は `sqlite:///...` 形式を指定してください。
     if not full_url:

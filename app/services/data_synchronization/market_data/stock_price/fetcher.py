@@ -199,9 +199,13 @@ class StockPriceFetcher(RetryMixin):
                     effective_period = period
 
                 if range_kwargs:
+                    # start/end 指定時は period を明示的に None にする。
+                    # yfinance の history() は既定 period（"1mo" 等）を持つため、
+                    # 省略すると start/end と競合して範囲外のデータを返すことがある。
                     hist = await loop.run_in_executor(
                         None,
                         lambda: tickers_obj.history(
+                            period=None,
                             interval=interval,
                             prepost=False,
                             actions=False,

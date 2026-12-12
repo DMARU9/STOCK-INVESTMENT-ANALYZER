@@ -54,6 +54,41 @@ class TestGetDatabaseUrl:
             # Assert
             assert url == mock_settings.DATABASE_URL
 
+    @pytest.mark.parametrize(
+        ("configured", "expected"),
+        [
+            # 絶対パス: 3 スラッシュだと相対パス扱いになるため 4 スラッシュへ
+            ("sqlite+aiosqlite:///tmp/app.db", "sqlite+aiosqlite:////tmp/app.db"),
+            ("sqlite:///tmp/app.db", "sqlite+aiosqlite:////tmp/app.db"),
+            # 既に 4 スラッシュなら変更しない
+            ("sqlite+aiosqlite:////tmp/app.db", "sqlite+aiosqlite:////tmp/app.db"),
+            # 相対パス指定は壊さない
+            ("sqlite+aiosqlite:///./test_db.sqlite", "sqlite+aiosqlite:///./test_db.sqlite"),
+            ("sqlite+aiosqlite:///relative.db", "sqlite+aiosqlite:///relative.db"),
+            # Windows ドライブパスは 4 スラッシュ化しない（ドライバ表記のみ変換）
+            (
+                "sqlite:///F:/TAKUMI/DB/stockdb_test.db",
+                "sqlite+aiosqlite:///F:/TAKUMI/DB/stockdb_test.db",
+            ),
+        ],
+    )
+    def test_get_database_url_normalizes_sqlite_path(self, mock_settings, configured, expected):
+        """SQLite の絶対パス URL は 4 スラッシュに正規化し、相対パスは変えない."""
+        mock_settings.DATABASE_URL = configured
+        with patch("app.utils.database.get_settings", return_value=mock_settings):
+            from app.utils.database import get_database_url
+
+            assert get_database_url() == expected
+
+    def test_get_database_url_keeps_non_sqlite_url(self, mock_settings):
+        """SQLite 以外の URL は変更しない."""
+        configured = "postgresql+asyncpg://user:pass@localhost:5432/db"
+        mock_settings.DATABASE_URL = configured
+        with patch("app.utils.database.get_settings", return_value=mock_settings):
+            from app.utils.database import get_database_url
+
+            assert get_database_url() == configured
+
 
 class TestCreateEngine:
     """create_engine関数のテスト."""

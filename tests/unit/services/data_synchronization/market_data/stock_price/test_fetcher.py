@@ -106,7 +106,11 @@ class TestStockPriceFetcherUnit:
 
     @pytest.mark.asyncio
     async def test_fetch_batch_with_range_passes_start_end_to_yfinance(self, fetcher):
-        """start/end 指定時は history(start=..., end=...) で呼び、period は渡さない."""
+        """start/end 指定時は history(start=..., end=..., period=None) で呼ぶ.
+
+        yfinance の history() は period に既定値を持つため、period を省略すると
+        既定 period が start/end と競合しうる。明示的に None を渡すことを検証する。
+        """
         with patch(
             "app.services.data_synchronization.market_data.stock_price.fetcher.yf.Tickers"
         ) as mock_tickers:
@@ -134,7 +138,9 @@ class TestStockPriceFetcherUnit:
             _, kwargs = inst.history.call_args
             assert kwargs["start"] == "2026-01-01"
             assert kwargs["end"] == "2026-02-01"
-            assert "period" not in kwargs
+            # 省略ではなく明示的な None（既定 period との競合を防ぐ）
+            assert "period" in kwargs
+            assert kwargs["period"] is None
 
     @pytest.mark.asyncio
     async def test_fetch_batch_delegates_to_internal(self, fetcher):
