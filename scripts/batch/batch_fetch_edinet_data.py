@@ -133,6 +133,15 @@ def _run(
         raise
 
 
+def exit_code_for_result(result: Dict[str, Any]) -> int:
+    """バッチ結果から終了コードを決める.
+
+    status="failed"（検索全滅・APIキー未設定など取得できていない）は非ゼロ。
+    検索できた上での "completed"（0件を含む正常な空）は 0。
+    """
+    return 1 if result.get("status") == "failed" else 0
+
+
 def _log_edinet_results(result: Dict[str, Any]) -> None:
     """EDINET バッチ結果をログ出力します。
 
@@ -228,6 +237,10 @@ def main() -> None:
 
             # Step 4: 結果ログ出力
             _log_edinet_results(result)
+
+        if exit_code_for_result(result) != 0:
+            logger.error("EDINET batch fetch failed: status=%s", result.get("status"))
+            raise SystemExit(exit_code_for_result(result))
 
         logger.info("EDINET batch fetch completed successfully")
 

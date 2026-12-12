@@ -27,6 +27,8 @@ class EdinetStockDividendParser(BaseParser, XMLParserMixin):
     # YEARS = ["current", "prior1", "prior2", "prior3", "prior4"]
 
     # コンテキスト候補パターン（balance_sheet / profit_and_loss と互換性を持たせる）
+    # 年次配当は CurrentYearDuration。四半期・半期の配当情報は年次書類で管理するため
+    # ここには四半期候補を追加しない（PL/BS/CFS のみに四半期コンテキストを足す）。
     CONTEXT_PATTERNS = {
         "current": [
             "CurrentYearDuration",

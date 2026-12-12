@@ -168,6 +168,7 @@ class XMLParserMixin:
         first = ordered[0]
         for marker in (
             "CurrentYear",
+            "CurrentQuarter",
             "Prior1Year",
             "Prior2Year",
             "Prior3Year",

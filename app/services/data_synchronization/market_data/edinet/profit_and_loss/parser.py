@@ -31,11 +31,18 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
     # YEARS = ["current", "prior1", "prior2", "prior3", "prior4"]
 
     # コンテキスト候補パターン（balance_sheet / profit_and_loss と互換性を持たせる）
+    # 年次（CurrentYearDuration）＋四半期累計（CurrentQuarterDuration）。
+    # 四半期報告書の PL は事業年度開始〜四半期末の累計（YTD）値が入る。
+    # 半期報告書は CurrentQuarterDuration（第2四半期の累計＝上期累計）として入るため同一候補で拾える。
+    # 年次書類にも四半期コンテキストは通常含まれないため、両方を候補にしても年次は従来どおり優先される。
     CONTEXT_PATTERNS = {
         "current": [
             "CurrentYearDuration",
             "CurrentYearDuration_ConsolidatedMember",
             "CurrentYearDuration_NonConsolidatedMember",
+            "CurrentQuarterDuration",
+            "CurrentQuarterDuration_ConsolidatedMember",
+            "CurrentQuarterDuration_NonConsolidatedMember",
         ],
     }
     # CONTEXT_PATTERNS = {

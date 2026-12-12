@@ -26,7 +26,8 @@ class EdinetStockDividendConverter(EdinetBaseConverter[EdinetStockDividendCreate
 
     def _normalize_fields(self, data: Dict[str, Any]) -> Dict[str, Any]:
         return {
-            "report_type": "annual",
+            # 配当は年次書類で管理するが、report_type は呼び出し側の値を尊重する
+            "report_type": data.get("report_type") or "annual",
             "dividend_actual": self.to_decimal(data.get("dividend_actual")),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
