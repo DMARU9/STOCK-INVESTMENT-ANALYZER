@@ -367,6 +367,10 @@ class EdinetAggregateUpdateService:
         saved_items = 0
         failed_docs = 0
         failed_docs_details: list[Dict[str, Any]] = []
+        # 成功したドキュメントの証券コードを処理ループ内で集める。
+        # processed_docs は成功件数であり all_documents の先頭 N 件とは一致しない
+        # （失敗・スキップが混ざると後方の成功ドキュメントの secCode が漏れる）。
+        sec_codes_processed: set[str] = set()
         total_download_time: float = 0.0
         total_db_operation_time: float = 0.0
 
@@ -428,6 +432,8 @@ class EdinetAggregateUpdateService:
                             "db_operation_time_seconds", 0.0
                         )
                         processed_docs += 1
+                        if doc.get("secCode"):
+                            sec_codes_processed.add(doc["secCode"])
                     except Exception as e:
                         logger.exception(
                             "Document processing failed and rolled back to savepoint doc_id=%s: %s",
@@ -481,6 +487,8 @@ class EdinetAggregateUpdateService:
                     total_download_time += _doc_metrics.get("download_time_seconds", 0.0)
                     total_db_operation_time += _doc_metrics.get("db_operation_time_seconds", 0.0)
                     processed_docs += 1
+                    if doc.get("secCode"):
+                        sec_codes_processed.add(doc["secCode"])
                 except Exception as e:
                     logger.exception("Failed to process doc_id=%s: %s", doc_id, e)
                     failed_docs += 1
@@ -508,12 +516,6 @@ class EdinetAggregateUpdateService:
         if self.dividend_metrics_service and processed_docs > 0:
             try:
                 logger.info("配当メトリクス計算・保存開始")
-                # 処理済みドキュメントから sec_code を集約
-                sec_codes_processed = set()
-                for doc in all_documents[:processed_docs]:  # 処理済みドキュメントのみ
-                    sec_code = doc.get("secCode")
-                    if sec_code:
-                        sec_codes_processed.add(sec_code)
 
                 # 各証券コード毎に dividend レコードを検索・計算
                 total_saved = 0

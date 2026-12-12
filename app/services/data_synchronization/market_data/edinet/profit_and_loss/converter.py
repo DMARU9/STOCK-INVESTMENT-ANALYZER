@@ -40,12 +40,17 @@ class EdinetProfitAndLossConverter(EdinetBaseConverter[EdinetProfitAndLossCreate
         return super().to_pydantic(data)
 
     def _normalize_fields(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        # `or` 連鎖は 0 を偽値として None 化してしまうため、`is not None` で優先順位を決める。
+        operating_income = self.to_decimal(data.get("operating_profit"))
+        if operating_income is None:
+            operating_income = self.to_decimal(data.get("operating_income"))
+        net_sales = self.to_decimal(data.get("net_sales"))
+        if net_sales is None:
+            net_sales = self.to_decimal(data.get("sales"))
         return {
             "report_type": "annual",
-            "operating_income": self.to_decimal(data.get("operating_profit"))
-            or self.to_decimal(data.get("operating_income")),
-            "net_sales": self.to_decimal(data.get("net_sales"))
-            or self.to_decimal(data.get("sales")),
+            "operating_income": operating_income,
+            "net_sales": net_sales,
             "eps": self.to_decimal(data.get("eps")),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
