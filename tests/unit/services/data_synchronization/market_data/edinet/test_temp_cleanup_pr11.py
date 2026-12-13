@@ -218,6 +218,23 @@ async def test_download_and_extract_root_leaves_work_dir_empty(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+async def test_cleanup_of_work_dir_itself_is_noop(tmp_path: Path) -> None:
+    """cleanup(work_dir) は work_dir 自体を消さず、次回ダウンロードもできる."""
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    svc = EdinetDownloadService(api_client=DummyAPIClient(_zip_bytes()), work_dir=work_dir)
+
+    svc.cleanup(work_dir)
+    assert work_dir.exists()
+
+    # work_dir が消えていないため、そのままダウンロード→cleanup ができる
+    extracted = await svc.download_and_extract("DOC-AFTER-NOOP")
+    assert Path(extracted).exists()
+    svc.cleanup(Path(extracted))
+    assert _list_work_dir(work_dir) == []
+
+
+@pytest.mark.asyncio
 async def test_cleanup_of_unrelated_file_does_not_delete_work_root(tmp_path: Path) -> None:
     """work_dir 外のファイルを cleanup しても work_dir 自体は消えない（安全性）."""
     work_dir = tmp_path / "work"

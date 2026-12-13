@@ -46,12 +46,13 @@ class EdinetDownloadService:
         # 例外でパスを返せなかった場合（展開失敗・後段で例外等）の掃除に使う。
         self._temp_dirs: set[Path] = set()
 
-    def _resolve_cleanup_target(self, path: Path) -> Path:
+    def _resolve_cleanup_target(self, path: Path) -> Optional[Path]:
         """cleanup 対象を所有ディレクトリに解決する.
 
         `path` が `work_dir` 配下で `tmpdir` 内のファイルなら `tmpdir` を、
         `tmpdir` 自体ならそのままを返す。`work_dir` 配下の直接の子でない場合や
         `work_dir` 外の場合は `path` 自体を返す（誤って上位を消さない）。
+        `path` が `work_dir` 自体なら None を返す（`work_dir` は決して消さない）。
         """
         try:
             resolved_work = self.work_dir.resolve()
@@ -59,7 +60,7 @@ class EdinetDownloadService:
         except Exception:
             return Path(path)
         if resolved_path == resolved_work:
-            return resolved_path
+            return None
         # work_dir 配下の直接の子 (`edinet_<doc>_<rand>` 等) が所有ディレクトリ
         try:
             relative = resolved_path.relative_to(resolved_work)
@@ -164,6 +165,10 @@ class EdinetDownloadService:
         `work_dir` 自体は消さない。
         """
         target = self._resolve_cleanup_target(Path(path))
+        if target is None:
+            # work_dir 自体は消さない（次回 mkdtemp が失敗するため）
+            logger.warning("cleanup 対象が work_dir 自体のため何もしません: %s", path)
+            return
         self._temp_dirs.discard(target)
         # 登録済みの一時ディレクトリが target の親/子関係にある場合も登録から外す
         self._temp_dirs = {d for d in self._temp_dirs if Path(d).resolve() != target}
