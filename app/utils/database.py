@@ -131,9 +131,22 @@ def create_engine() -> AsyncEngine:
     settings = get_settings()
     database_url = get_database_url()
 
+    # SQL echo は明示設定 (DB_ECHO_SQL) があればそれに従い、なければ
+    # DEBUG かつ非本番 (ENV != production) のときだけ有効にする。
+    # 本番で DEBUG=True のまま全SQLを出す既定を安全側に寄せる。
+    _echo_setting = getattr(settings, "DB_ECHO_SQL", None)
+    # bool 型のみを明示設定として扱う（MagicMock 等の非boolは未設定扱い）
+    if isinstance(_echo_setting, bool):
+        echo_sql = _echo_setting
+    else:
+        _env = str(getattr(settings, "ENV", "") or "").lower()
+        _env = _env if isinstance(_env, str) else ""
+        _debug = getattr(settings, "DEBUG", False)
+        echo_sql = bool(_debug) and _env != "production"
+
     # DB ドライバに応じて engine の kwargs を調整します（SQLite は pool_size/max_overflow を使用しない）
     engine_kwargs: dict = {
-        "echo": settings.DEBUG,
+        "echo": echo_sql,
         "pool_pre_ping": True,
         "pool_recycle": 3600,
     }
