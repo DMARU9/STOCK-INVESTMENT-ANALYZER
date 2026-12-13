@@ -15,16 +15,10 @@ EDINET API の `documents.json` レスポンスが持つ `docTypeCode`（3桁文
   （有価証券報告書／訂正有価証券報告書／四半期報告書／訂正四半期報告書／
   半期報告書／訂正半期報告書 ...）で確認済み。
 
-四半期（140）・半期（150）の数値コード自体は、サブスクリプションキー無しでは
-`documents.json`（api/v2）を引けず、数値コード一覧表（EDINET コードリスト）も
-閲覧サイトのダウンロード機能（GeneXus ポストバック）経由でのみ提供されるため、
-本環境からは確定できなかった。そのため四半期・半期は
-**docDescription（書類種別の和名）で判定**を主とし、docTypeCode は補助に留める:
-
-- docDescription が「四半期報告書」「半期報告書」（訂正を含む）を名指しする場合は
-  数値コードに依存せず quarterly / semiannual として扱う。
-- 数値コード 140 / 150 は、他から確認できるまでは参考値として併記するのみで、
-  判定は docDescription を優先する（自己完結なコメントで明記）。
+四半期・半期の数値コードは、2026-12-13 のパイロット実測で実書類により
+確定した（140=四半期、150=訂正四半期、160=半期、170=訂正半期）。
+PR8 の「半期=150」は誤りだった。是正後は docDescription 優先を維持しつつ、
+数値コードだけでも annual / quarterly / semiannual を判定できる。
 
 訂正報告書の扱い:
 - `parentDocID` が親書類の docID を示す。訂正報告書は親書類の
@@ -43,11 +37,18 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-# 数値コード（docTypeCode）。120/130 は確定、140/150 は参考値（判定は docDescription 優先）。
+# 数値コード（docTypeCode）。実書類で確認済みの実値（2026-12-13 パイロット実測）。
+# PR8 の「半期=150」は誤りであり、150 は訂正四半期、160 が半期である。
 DOC_TYPE_ANNUAL = "120"
 DOC_TYPE_ANNUAL_CORRECTION = "130"
-DOC_TYPE_QUARTERLY = "140"  # 参考値（コードリスト未確認のため判定には使わない）
-DOC_TYPE_SEMIANNUAL = "150"  # 参考値（同上）
+DOC_TYPE_QUARTERLY = "140"
+DOC_TYPE_QUARTERLY_CORRECTION = "150"
+DOC_TYPE_SEMIANNUAL = "160"
+DOC_TYPE_SEMIANNUAL_CORRECTION = "170"
+
+CORRECTION_DOC_TYPES = frozenset(
+    {DOC_TYPE_ANNUAL_CORRECTION, DOC_TYPE_QUARTERLY_CORRECTION, DOC_TYPE_SEMIANNUAL_CORRECTION}
+)
 
 REPORT_TYPE_ANNUAL = "annual"
 REPORT_TYPE_QUARTERLY = "quarterly"
@@ -75,8 +76,9 @@ def report_type_for_doc(doc: Dict[str, Any]) -> Optional[str]:
     2. 受益証券報告書 → None（従来どおり除外）
     3. docDescription が四半期報告書 → quarterly / 半期報告書 → semiannual
        （訂正の有無を問わず同じ種別）
-    4. docTypeCode == "120"/"130"、または docDescription が有価証券報告書 → annual
-    5. それ以外（数値コードのみ等）→ None
+    4. docTypeCode が実値コード（120/130/140/150/160/170）→ 対応する種別
+    5. docDescription が有価証券報告書 → annual
+    6. それ以外 → None
     """
     if is_withdrawn(doc):
         return None
@@ -93,6 +95,10 @@ def report_type_for_doc(doc: Dict[str, Any]) -> Optional[str]:
         return REPORT_TYPE_SEMIANNUAL
     if code in (DOC_TYPE_ANNUAL, DOC_TYPE_ANNUAL_CORRECTION):
         return REPORT_TYPE_ANNUAL
+    if code in (DOC_TYPE_QUARTERLY, DOC_TYPE_QUARTERLY_CORRECTION):
+        return REPORT_TYPE_QUARTERLY
+    if code in (DOC_TYPE_SEMIANNUAL, DOC_TYPE_SEMIANNUAL_CORRECTION):
+        return REPORT_TYPE_SEMIANNUAL
     if _ANNUAL_KEYWORD in description:
         return REPORT_TYPE_ANNUAL
     return None
@@ -101,13 +107,13 @@ def report_type_for_doc(doc: Dict[str, Any]) -> Optional[str]:
 def effective_doc_id(doc: Dict[str, Any]) -> str:
     """保存先の doc_id を返す.
 
-    訂正報告書（docTypeCode=130 相当）は `parentDocID` があれば親の doc_id を返し、
+    訂正報告書（docTypeCode=130/150/170 相当）は `parentDocID` があれば親の doc_id を返し、
     親書類の値を上書きする。親が無い場合は自身の docID を返す（取り込む）。
     """
     doc_id = str(doc.get("docID") or "")
     description = str(doc.get("docDescription") or "")
     code = str(doc.get("docTypeCode") or "")
-    is_correction = code == DOC_TYPE_ANNUAL_CORRECTION or _CORRECTION_KEYWORD in description
+    is_correction = code in CORRECTION_DOC_TYPES or _CORRECTION_KEYWORD in description
     if is_correction:
         parent = doc.get("parentDocID")
         if parent:
@@ -116,10 +122,13 @@ def effective_doc_id(doc: Dict[str, Any]) -> str:
 
 
 __all__ = [
+    "CORRECTION_DOC_TYPES",
     "DOC_TYPE_ANNUAL",
     "DOC_TYPE_ANNUAL_CORRECTION",
     "DOC_TYPE_QUARTERLY",
+    "DOC_TYPE_QUARTERLY_CORRECTION",
     "DOC_TYPE_SEMIANNUAL",
+    "DOC_TYPE_SEMIANNUAL_CORRECTION",
     "REPORT_TYPE_ANNUAL",
     "REPORT_TYPE_QUARTERLY",
     "REPORT_TYPE_SEMIANNUAL",
