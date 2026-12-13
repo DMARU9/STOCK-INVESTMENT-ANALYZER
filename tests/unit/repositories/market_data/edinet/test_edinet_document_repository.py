@@ -227,26 +227,27 @@ async def test_count_by_sec_code(repository, mock_session):
 @pytest.mark.asyncio
 async def test_save_batch(repository, mock_session):
     """save_batch メソッドを検証します."""
-    mock_row1 = MagicMock()
-    mock_row1._mapping = {
-        "id": 1,
-        "doc_id": "S1234567890",
-        "sec_code": "0000012345",
-        "submission_date": "2024-01-01",
-        "report_type": "annual",
-    }
-    mock_row2 = MagicMock()
-    mock_row2._mapping = {
-        "id": 2,
-        "doc_id": "S0987654321",
-        "sec_code": "0000054321",
-        "submission_date": "2024-02-01",
-        "report_type": "semi-annual",
-    }
-
-    mock_execute = AsyncMock()
-    mock_execute.fetchall = MagicMock(return_value=[mock_row1, mock_row2])
-    mock_session.execute = AsyncMock(return_value=mock_execute)
+    # PR10: RETURNING なしで execute->flush->再取得する
+    _expected = [
+        make_model(
+            id=1,
+            doc_id="S1234567890",
+            sec_code="0000012345",
+            submission_date=date(2024, 1, 1),
+            report_type="annual",
+        ),
+        make_model(
+            id=2,
+            doc_id="S0987654321",
+            sec_code="0000054321",
+            submission_date=date(2024, 2, 1),
+            report_type="semi-annual",
+        ),
+    ]
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalars.return_value.all.return_value = _expected
+    mock_session.execute = AsyncMock(side_effect=[_first, _second])
     mock_session.flush = AsyncMock()
 
     data_list = [

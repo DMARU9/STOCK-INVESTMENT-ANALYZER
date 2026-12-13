@@ -96,6 +96,7 @@ from app.services.data_synchronization.market_data.stock_price import (
 from app.services.data_synchronization.views.latest_stocks.refresh import LatestStocksRefreshService
 from app.services.data_synchronization.views.latest_stocks.service import LatestStocksService
 from app.services.market_data.nikkei225 import Nikkei225ComponentsService
+from app.utils.config import get_settings
 from app.utils.database import get_db, get_engine
 
 # Alias for profit-and-loss file manager (kept for backward compatibility)
@@ -568,6 +569,7 @@ def get_edinet_aggregate_update_service(  # noqa: E501
         download_service=download_service,
         parser_saver_pairs=cast(Any, parser_saver_pairs),
         dividend_metrics_service=dividend_metrics_service,
+        max_consecutive_failures=get_settings().batch.max_consecutive_failures,
     )
 
 

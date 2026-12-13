@@ -126,22 +126,22 @@ async def test_find_by_edinet_document_id(repository, mock_session):
 @pytest.mark.asyncio
 async def test_upsert_success(repository, mock_session):
     """`upsert` の成功ケースを検証します."""
-    # Setup mocks for upsert with RETURNING clause
+    # Setup mocks for upsert (PR10: RETURNINGなし)
     mock_session.flush = AsyncMock()
 
-    # Mock the result object that includes first() for RETURNING clause
-    mock_row = MagicMock()
-    mock_row._mapping = {
-        "edinet_document_id": 1,
-        "period_end_date": date(2025, 3, 31),
-        "operating_income": 1500.0,
-        "eps": 120.5,
-    }
-
-    mock_result = MagicMock()
-    mock_result.first.return_value = mock_row
-
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    # PR10: RETURNING を使わず execute->flush->再取得する
+    expected = make_model(
+        edinet_document_id=1,
+        period_end_date=date(2025, 3, 31),
+        operating_income=1500.0,
+        eps=120.5,
+    )
+    mock_session.execute = AsyncMock(return_value=MagicMock())
+    # 1回目=upsert, 2回目=再取得
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalar_one_or_none.return_value = expected
+    mock_session.execute.side_effect = [_first, _second]
 
     data = {
         "edinet_document_id": 1,
@@ -155,7 +155,7 @@ async def test_upsert_success(repository, mock_session):
     assert result is not None
     assert result.edinet_document_id == 1
     assert result.operating_income == 1500.0
-    mock_session.execute.assert_called_once()
+    assert mock_session.execute.await_count == 2
     mock_session.flush.assert_called_once()
 
 
@@ -213,33 +213,28 @@ async def test_count_by_sec_code(repository, mock_session):
 @pytest.mark.asyncio
 async def test_save_batch_upsert_success(repository, mock_session):
     """`save_batch_upsert` の成功ケースを検証します."""
-    # Setup mocks for save_batch with RETURNING clause
+    # Setup mocks for save_batch (PR10: RETURNINGなし)
     mock_session.flush = AsyncMock()
 
-    # Mock the result object that includes fetchall() for RETURNING clause
-    mock_rows = [
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 1,
-                "period_end_date": date(2025, 3, 31),
-                "operating_income": 1500.0,
-                "eps": 120.5,
-            }
+    # PR10: RETURNING を使わず execute->flush->再取得する
+    expected = [
+        make_model(
+            edinet_document_id=1,
+            period_end_date=date(2025, 3, 31),
+            operating_income=1500.0,
+            eps=120.5,
         ),
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 2,
-                "period_end_date": date(2025, 2, 28),
-                "operating_income": 1400.0,
-                "eps": 110.5,
-            }
+        make_model(
+            edinet_document_id=2,
+            period_end_date=date(2025, 2, 28),
+            operating_income=1400.0,
+            eps=110.5,
         ),
     ]
-
-    mock_result = MagicMock()
-    mock_result.fetchall.return_value = mock_rows
-
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalars.return_value.all.return_value = expected
+    mock_session.execute = AsyncMock(side_effect=[_first, _second])
 
     data_list = [
         {
@@ -263,7 +258,8 @@ async def test_save_batch_upsert_success(repository, mock_session):
     assert result[1].operating_income == 1400.0
     assert result[0].edinet_document_id == 1
     assert result[1].edinet_document_id == 2
-    mock_session.execute.assert_called_once()
+    # PR10: upsert の execute と再取得の execute で2回
+    assert mock_session.execute.await_count == 2
     mock_session.flush.assert_called_once()
 
 

@@ -74,30 +74,27 @@ async def test_save_batch_upsert_success():
     mock_session = MagicMock()
     mock_session.flush = AsyncMock()
 
-    # Mock the result object with fetchall() for RETURNING clause
-    mock_rows = [
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 1,
-                "period_end_date": date(2024, 3, 31),
-                "fiscal_year": 2024,
-                "operating_cf": 1000.0,
-            }
+    # PR10: RETURNING なしで execute->flush->再取得する
+    from app.models.market_data.edinet import EdinetCashFlowStatement
+
+    _expected = [
+        EdinetCashFlowStatement(
+            edinet_document_id=1,
+            period_end_date=date(2024, 3, 31),
+            fiscal_year=2024,
+            operating_cf=1000.0,
         ),
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 2,
-                "period_end_date": date(2024, 3, 31),
-                "fiscal_year": 2024,
-                "operating_cf": 2000.0,
-            }
+        EdinetCashFlowStatement(
+            edinet_document_id=2,
+            period_end_date=date(2024, 3, 31),
+            fiscal_year=2024,
+            operating_cf=2000.0,
         ),
     ]
-
-    mock_result = MagicMock()
-    mock_result.fetchall.return_value = mock_rows
-
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalars.return_value.all.return_value = _expected
+    mock_session.execute = AsyncMock(side_effect=[_first, _second])
 
     repo = EdinetCashFlowStatementRepository(mock_session)
 

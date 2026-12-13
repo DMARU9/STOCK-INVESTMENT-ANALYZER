@@ -19,19 +19,17 @@ async def test_upsert_calls_session_and_returns_model():
     mock_session = MagicMock()
     mock_session.flush = AsyncMock()
 
-    # Mock the result object with first() for RETURNING clause
-    mock_row = MagicMock()
-    mock_row._mapping = {
-        "edinet_document_id": 1,
-        "period_end_date": date(2024, 3, 31),
-        "fiscal_year": 2024,
-        "dividend_actual": 12.34,
-    }
-
-    mock_result = MagicMock()
-    mock_result.first.return_value = mock_row
-
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    # PR10: RETURNING なしで execute->flush->再取得する
+    expected = EdinetStockDividend(
+        edinet_document_id=1,
+        period_end_date=date(2024, 3, 31),
+        fiscal_year=2024,
+        dividend_actual=12.34,
+    )
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalar_one_or_none.return_value = expected
+    mock_session.execute = AsyncMock(side_effect=[_first, _second])
 
     repo = EdinetStockDividendRepository(mock_session)
 
@@ -88,30 +86,25 @@ async def test_save_batch_upsert_success():
     mock_session = MagicMock()
     mock_session.flush = AsyncMock()
 
-    # Mock the result object with fetchall() for RETURNING clause
-    mock_rows = [
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 1,
-                "period_end_date": date(2024, 3, 31),
-                "fiscal_year": 2024,
-                "dividend_actual": 12.34,
-            }
+    # PR10: RETURNING なしで execute->flush->再取得する
+    _expected = [
+        EdinetStockDividend(
+            edinet_document_id=1,
+            period_end_date=date(2024, 3, 31),
+            fiscal_year=2024,
+            dividend_actual=12.34,
         ),
-        MagicMock(
-            _mapping={
-                "edinet_document_id": 2,
-                "period_end_date": date(2024, 3, 31),
-                "fiscal_year": 2024,
-                "dividend_actual": 11.50,
-            }
+        EdinetStockDividend(
+            edinet_document_id=2,
+            period_end_date=date(2024, 3, 31),
+            fiscal_year=2024,
+            dividend_actual=11.50,
         ),
     ]
-
-    mock_result = MagicMock()
-    mock_result.fetchall.return_value = mock_rows
-
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    _first = MagicMock()
+    _second = MagicMock()
+    _second.scalars.return_value.all.return_value = _expected
+    mock_session.execute = AsyncMock(side_effect=[_first, _second])
 
     repo = EdinetStockDividendRepository(mock_session)
 
