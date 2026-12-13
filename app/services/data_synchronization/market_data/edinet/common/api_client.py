@@ -6,13 +6,44 @@ JSON/バイナリ取得の共通的なリトライ処理を提供します.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, List, Optional, cast
 
 import aiohttp
 
 from app.utils.config import get_settings
+
+# EDINET API の現行ホスト。旧ホスト disclosure.edinet-fsa.go.jp は現在
+# HTML エラーページへリダイレクトされ JSON として読めないため使わない。
+DEFAULT_BASE_URL = "https://api.edinet-fsa.go.jp/api/v2"
+
+
+def _resolve_base_url(explicit: Optional[str]) -> str:
+    """ベース URL を解決する（明示指定 > 環境変数 > 設定 > 現行ホスト）.
+
+    Settings は `.env` を読むため、テストで環境変数を差し替えた場合は
+    環境変数を優先して拾う（生成ごとに再評価する）。
+
+    Args:
+        explicit: クライアント生成時に明示指定された URL（None 可）。
+
+    Returns:
+        解決後のベース URL（末尾スラッシュなし）。
+    """
+    if explicit:
+        return explicit.rstrip("/")
+    env_url = os.environ.get("EDINET_API_BASE_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    try:
+        settings_url = getattr(get_settings(), "EDINET_API_BASE_URL", None)
+    except Exception:
+        settings_url = None
+    if settings_url:
+        return str(settings_url).rstrip("/")
+    return DEFAULT_BASE_URL
 
 
 @dataclass
@@ -25,10 +56,19 @@ class EdinetAPIClient:
         max_retries: リトライ回数
     """
 
-    # EDINET の実運用は v2 を利用する
-    base_url: str = "https://disclosure.edinet-fsa.go.jp/api/v2"
+    # EDINET の実運用は v2 を利用する。接続先は現行ホストが既定で、
+    # 環境変数 EDINET_API_BASE_URL / Settings で上書きできる。
+    base_url: Optional[str] = field(default=None)
     timeout: int = 10
     max_retries: int = 3
+
+    def __post_init__(self) -> None:
+        """ベース URL を解決して確定する."""
+        self.base_url = _resolve_base_url(self.base_url)
+
+    def _new_session(self) -> aiohttp.ClientSession:
+        """新しいクライアントセッションを作る."""
+        return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
 
     async def _request_json(
         self,
@@ -41,30 +81,47 @@ class EdinetAPIClient:
         last_exc: Optional[Exception] = None
         while attempt < self.max_retries:
             attempt += 1
-            close_session = False
+            # 自前生成のセッションは試行ごとに作り直して閉じる。
+            # 外部から渡されたセッションは呼び出し側の所有として閉じず再利用する。
+            owned_session: Optional[aiohttp.ClientSession] = None
             if session is None:
-                session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
-                close_session = True
+                owned_session = self._new_session()
+                active_session: aiohttp.ClientSession = owned_session
+            else:
+                active_session = session
             try:
-                async with session.get(
-                    f"{self.base_url.rstrip('/')}/{path.lstrip('/')}",
+                async with active_session.get(
+                    f"{(self.base_url or '').rstrip('/')}/{path.lstrip('/')}",
                     params=params,
                     headers=headers,
                 ) as resp:
                     resp.raise_for_status()
-                    return await resp.json()
-            except (
-                aiohttp.ClientError,
-                asyncio.TimeoutError,
-                Exception,
-            ) as exc:
+                    try:
+                        return await resp.json()
+                    except (ValueError, aiohttp.ContentTypeError) as exc:
+                        # JSON でない応答（HTML リダイレクト等）は原因が分かるエラーにする
+                        content_type = ""
+                        try:
+                            content_type = str(resp.headers.get("Content-Type", ""))
+                        except Exception:
+                            content_type = ""
+                        raise RuntimeError(
+                            "EDINET API returned a non-JSON response "
+                            f"(path={path}, status={getattr(resp, 'status', '?')}"
+                            + (f", content_type={content_type}" if content_type else "")
+                            + f"): {exc}"
+                        ) from exc
+            except Exception as exc:  # noqa: BLE001 - 最後は元の例外をそのまま表面化する
                 last_exc = exc
-                await asyncio.sleep(0.5 * attempt)
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * attempt)
                 continue
             finally:
-                if close_session:
-                    await session.close()
-        raise last_exc or RuntimeError("Unknown error in _request_json")
+                if owned_session is not None:
+                    await owned_session.close()
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("EDINET API request failed without an exception")
 
     async def _request_bytes(
         self,
@@ -77,30 +134,31 @@ class EdinetAPIClient:
         last_exc: Optional[Exception] = None
         while attempt < self.max_retries:
             attempt += 1
-            close_session = False
+            owned_session: Optional[aiohttp.ClientSession] = None
             if session is None:
-                session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
-                close_session = True
+                owned_session = self._new_session()
+                active_session: aiohttp.ClientSession = owned_session
+            else:
+                active_session = session
             try:
-                async with session.get(
-                    f"{self.base_url.rstrip('/')}/{path.lstrip('/')}",
+                async with active_session.get(
+                    f"{(self.base_url or '').rstrip('/')}/{path.lstrip('/')}",
                     params=params,
                     headers=headers,
                 ) as resp:
                     resp.raise_for_status()
                     return await resp.read()
-            except (
-                aiohttp.ClientError,
-                asyncio.TimeoutError,
-                Exception,
-            ) as exc:
+            except Exception as exc:  # noqa: BLE001 - 最後は元の例外をそのまま表面化する
                 last_exc = exc
-                await asyncio.sleep(0.5 * attempt)
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * attempt)
                 continue
             finally:
-                if close_session:
-                    await session.close()
-        raise last_exc or RuntimeError("Unknown error in _request_bytes")
+                if owned_session is not None:
+                    await owned_session.close()
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("EDINET API request failed without an exception")
 
     async def search_documents(
         self,

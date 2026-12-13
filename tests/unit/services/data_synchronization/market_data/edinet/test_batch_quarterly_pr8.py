@@ -4,7 +4,7 @@
 1. 追いつき: 日次バッチが直近N日分（既定7日）を対象にする
 2. 失敗の可視化: APIキー未設定・検索全滅時は status="failed"（対象0件で正常とは区別）
 3. 訂正報告書（docTypeCode=130）の取り込み・取下げ除外
-4. 四半期（140）・半期（150）の取り込みと report_type / 期間の管理、
+4. 四半期（140）・半期（160）の取り込みと report_type / 期間の管理、
    年次と四半期で同一期間の値が混ざらないこと
 
 各テストは修正前（develop）では失敗する想定（回帰防止）。
@@ -19,12 +19,11 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.core.base import Base
 from app.models.market_data.edinet import (
-    EdinetBalanceSheet,
     EdinetDocument,
     EdinetProfitAndLoss,
 )
@@ -238,9 +237,9 @@ async def test_quarterly_document_saved_with_quarterly_type(db_session) -> None:
 
 @pytest.mark.asyncio
 async def test_semiannual_document_saved_with_semiannual_type(db_session) -> None:
-    """半期書類（docTypeCode=150）を処理すると report_type が semiannual になる."""
+    """半期書類（docTypeCode=160）を処理すると report_type が semiannual になる."""
     savers = _savers(db_session)
-    docs = [_doc("DH1", "150", description="半期報告書", submit="2025-11-14")]
+    docs = [_doc("DH1", "160", description="半期報告書", submit="2025-11-14")]
     ds = _StaticDownloadService(TOYOTA, docs)
     svc = _build_service(ds, savers)
 

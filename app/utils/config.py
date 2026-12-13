@@ -191,6 +191,9 @@ class Settings(BaseSettings):
     EDINET_SUBSCRIPTION_KEY: Optional[str] = Field(
         None, description="Subscription key for EDINET API (if required)"
     )
+    EDINET_API_BASE_URL: Optional[str] = Field(
+        None, description="Base URL for EDINET API (defaults to the current host)"
+    )
 
     # バッチ処理設定
     batch: BatchProcessingSettings = Field(default_factory=BatchProcessingSettings)
