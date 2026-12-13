@@ -302,6 +302,16 @@ class EdinetAggregateUpdateService:
                     self.download_service.cleanup(Path(extracted_path))
                 except Exception:
                     logger.exception("抽出成果物のクリーンアップに失敗しました: %s", doc_id)
+            # download_and_extract が例外でパスを返せなかった場合も、
+            # 生成済みの一時ディレクトリを取りこぼさない
+            cleanup_all = getattr(self.download_service, "cleanup_all", None)
+            if cleanup_all is not None:
+                try:
+                    cleanup_all()
+                except Exception:
+                    logger.exception(
+                        "一時ディレクトリの一括クリーンアップに失敗しました: %s", doc_id
+                    )
 
     async def process_date_range(
         self,

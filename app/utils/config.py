@@ -107,6 +107,13 @@ class Settings(BaseSettings):
     APP_NAME: str = Field(..., description="Application name")
     APP_VERSION: str = Field(..., description="Application version")
     DEBUG: bool = Field(False, description="Debug flag")
+
+    # SQLAlchemy の echo（全SQLログ出力）の明示設定。
+    # None（未設定）なら DEBUG かつ非本番環境でのみ echo する既定に寄せる。
+    DB_ECHO_SQL: Optional[bool] = Field(
+        default=None,
+        description="Echo SQL. None=derive from DEBUG/ENV (off in production).",
+    )
     ENV: str = Field(
         "development",
         description="Environment identifier: development/production/test",
