@@ -25,9 +25,10 @@ async def test_save_batch_exceeds_chunk_size():
     )
 
     mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.fetchall.return_value = []  # 行データなし（チャンク分割の検証のみ）
-    mock_session.execute = AsyncMock(return_value=mock_result)
+    # PR10: execute が upsert+再取得で2回/チャンク呼ばれる（flush もチャンク毎）
+    _result = MagicMock()
+    _result.scalars.return_value.all.return_value = []
+    mock_session.execute = AsyncMock(return_value=_result)
     mock_session.flush = AsyncMock()
 
     repo = EdinetBalanceSheetRepository(session=mock_session)
@@ -42,8 +43,8 @@ async def test_save_batch_exceeds_chunk_size():
 
     results = await repo.save_batch(data_list)
 
-    # 2501件 → 2チャンクに分割、execute が2回呼ばれる
-    assert mock_session.execute.call_count == 2
-    # flush はループ後に1回
-    assert mock_session.flush.call_count == 1
+    # 2501件 → 2チャンク。PR10後はチャンク毎に upsert+再取得の2回で計4回
+    assert mock_session.execute.call_count == 4
+    # flush はチャンク毎に1回
+    assert mock_session.flush.call_count == 2
     assert results == []

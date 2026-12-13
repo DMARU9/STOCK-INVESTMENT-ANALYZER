@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from typing import Any, List, Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -92,7 +92,7 @@ class EdinetBalanceSheetRepository(BaseRepository[EdinetBalanceSheet]):
     async def upsert(self, data: dict[str, Any]) -> EdinetBalanceSheet:
         """与えられた辞書でレコードを upsert し、保存後のモデルを返します.
 
-        内部で RETURNING 句を使用し、INSERT/UPDATE と結果取得を1クエリで実行します。
+        INSERT/UPDATE 後に再取得します（SQLite 3.34 互換のため RETURNING 句を使いません）。
         """
         if not data:
             raise ValueError("data is required for upsert")
@@ -109,18 +109,23 @@ class EdinetBalanceSheetRepository(BaseRepository[EdinetBalanceSheet]):
         stmt = insert_stmt.on_conflict_do_update(
             index_elements=["edinet_document_id", "period_end_date"],
             set_=update_dict,
-        ).returning(table)
+        )
 
         try:
-            result = await self.session.execute(stmt)
-            row = result.first()
-
+            await self.session.execute(stmt)
+            await self.session.flush()
+            # core INSERT/UPDATE は identity map を迂回するため、再取得前に失効させる
+            self.session.expire_all()
+            result = await self.session.execute(
+                select(self.model).where(
+                    self.model.edinet_document_id == data["edinet_document_id"],
+                    self.model.period_end_date == data["period_end_date"],
+                )
+            )
+            row = result.scalar_one_or_none()
             if row is None:
                 raise RuntimeError("upsert succeeded but result not found")
-
-            await self.session.flush()
-            # Row オブジェクトを ORM モデルに変換
-            return self.model(**dict(row._mapping))
+            return row
         except SQLAlchemyError:
             logger.exception("upsert failed for edinet_balance_sheet")
             raise
@@ -128,7 +133,7 @@ class EdinetBalanceSheetRepository(BaseRepository[EdinetBalanceSheet]):
     async def save_batch(self, data_list: list[dict[str, Any]]) -> list[EdinetBalanceSheet]:
         """複数レコードを一括 upsert し、保存後のモデルリストを返します.
 
-        内部で RETURNING 句を使用し、複数 INSERT/UPDATE を1クエリで実行します。
+        複数 INSERT/UPDATE 後に再取得します（SQLite 3.34 互換のため RETURNING 句を使いません）。
 
         Args:
             data_list: upsert するデータのリスト (空リストも許容)
@@ -162,17 +167,31 @@ class EdinetBalanceSheetRepository(BaseRepository[EdinetBalanceSheet]):
             stmt = insert_stmt.on_conflict_do_update(
                 index_elements=["edinet_document_id", "period_end_date"],
                 set_=update_dict,
-            ).returning(table)
+            )
 
             try:
-                result = await self.session.execute(stmt)
-                rows = result.fetchall()
-                all_results.extend([self.model(**dict(row._mapping)) for row in rows])
+                await self.session.execute(stmt)
+                await self.session.flush()
+                self.session.expire_all()
+                conds = []
+                for row in chunk:
+                    conds.append(
+                        and_(
+                            self.model.edinet_document_id == row.get("edinet_document_id"),
+                            self.model.period_end_date == row.get("period_end_date"),
+                        )
+                    )
+                select_stmt = (
+                    select(self.model).where(or_(*conds))
+                    if conds
+                    else select(self.model).where(false())
+                )
+                rows = (await self.session.execute(select_stmt)).scalars().all()
+                all_results.extend(rows)
             except SQLAlchemyError:
                 logger.exception("save_batch_upsert failed for edinet_balance_sheet")
                 raise
 
-        await self.session.flush()
         return all_results
 
     async def get_latest_by_sec_codes(self, sec_codes: List[str]) -> List[EdinetBalanceSheet]:

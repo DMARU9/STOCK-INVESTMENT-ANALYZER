@@ -40,6 +40,7 @@ class EdinetAggregateUpdateService:
             ]
         ] = None,
         dividend_metrics_service: Optional[Any] = None,
+        max_consecutive_failures: int = 5,
     ) -> None:
         """サービスは予め処理する `parser` と `saver` の組み合わせを保持します.
 
@@ -54,6 +55,7 @@ class EdinetAggregateUpdateService:
             Tuple[Callable[[etree._Element], Dict[str, Any]], Any, Callable[[Dict[str, Any]], Any]]
         ] = (parser_saver_pairs or [])
         self.dividend_metrics_service = dividend_metrics_service
+        self.max_consecutive_failures = max_consecutive_failures
 
     async def process_document(
         self,
@@ -309,6 +311,7 @@ class EdinetAggregateUpdateService:
         max_documents: int | None = None,
         session: Optional[AsyncSession] = None,
         transaction_atomic: bool = True,
+        max_consecutive_failures: int | None = None,
     ) -> Dict[str, Any]:
         """指定期間の EDINET ドキュメントを検索して順次処理するバッチメソッド.
 
@@ -388,6 +391,14 @@ class EdinetAggregateUpdateService:
         saved_items = 0
         failed_docs = 0
         failed_docs_details: list[Dict[str, Any]] = []
+        consecutive_failures = 0
+        aborted = False
+        # 連続失敗による早期中止の閾値（引数 > コンストラクタ > 既定5）。1件の失敗では止めない。
+        _abort_threshold = (
+            max_consecutive_failures
+            if max_consecutive_failures is not None
+            else self.max_consecutive_failures
+        )
         # 成功したドキュメントの証券コードを処理ループ内で集める。
         # processed_docs は成功件数であり all_documents の先頭 N 件とは一致しない
         # （失敗・スキップが混ざると後方の成功ドキュメントの secCode が漏れる）。
@@ -419,6 +430,14 @@ class EdinetAggregateUpdateService:
                     if not doc_id:
                         logger.warning("Document missing docID: %s", doc)
                         failed_docs += 1
+                        consecutive_failures += 1
+                        if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
+                            aborted = True
+                            logger.error(
+                                "EDINET batch aborted after %d consecutive failures (no docID)",
+                                consecutive_failures,
+                            )
+                            break
                         continue
 
                     try:
@@ -455,6 +474,7 @@ class EdinetAggregateUpdateService:
                             "db_operation_time_seconds", 0.0
                         )
                         processed_docs += 1
+                        consecutive_failures = 0
                         if doc.get("secCode"):
                             sec_codes_processed.add(doc["secCode"])
                     except Exception as e:
@@ -471,6 +491,15 @@ class EdinetAggregateUpdateService:
                                 "error_type": type(e).__name__,
                             }
                         )
+                        consecutive_failures += 1
+                        if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
+                            aborted = True
+                            logger.error(
+                                "EDINET batch aborted after %d consecutive failures: %s",
+                                consecutive_failures,
+                                e,
+                            )
+                            break
 
                     if i % progress_interval == 0:
                         logger.info(
@@ -485,6 +514,14 @@ class EdinetAggregateUpdateService:
                 if not doc_id:
                     logger.warning("Document missing docID: %s", doc)
                     failed_docs += 1
+                    consecutive_failures += 1
+                    if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
+                        aborted = True
+                        logger.error(
+                            "EDINET batch aborted after %d consecutive failures (no docID)",
+                            consecutive_failures,
+                        )
+                        break
                     continue
 
                 try:
@@ -499,6 +536,7 @@ class EdinetAggregateUpdateService:
                         save_doc_id=effective_doc_id(doc),
                     )
 
+                    doc_failed = any(r.get("status") == "error" for r in summary.get("results", []))
                     for r in summary.get("results", []):
                         if "saved" not in r or r["saved"] is None:
                             continue
@@ -512,6 +550,25 @@ class EdinetAggregateUpdateService:
                     total_download_time += _doc_metrics.get("download_time_seconds", 0.0)
                     total_db_operation_time += _doc_metrics.get("db_operation_time_seconds", 0.0)
                     processed_docs += 1
+                    if doc_failed:
+                        consecutive_failures += 1
+                        failed_docs += 1
+                        failed_docs_details.append(
+                            {
+                                "doc_id": doc_id,
+                                "error": "parser/saver error",
+                                "error_type": "RuntimeError",
+                            }
+                        )
+                        if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
+                            aborted = True
+                            logger.error(
+                                "EDINET batch aborted after %d consecutive failures",
+                                consecutive_failures,
+                            )
+                            break
+                    else:
+                        consecutive_failures = 0
                     if doc.get("secCode"):
                         sec_codes_processed.add(doc["secCode"])
                 except Exception as e:
@@ -524,6 +581,15 @@ class EdinetAggregateUpdateService:
                             "error_type": type(e).__name__,
                         }
                     )
+                    consecutive_failures += 1
+                    if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
+                        aborted = True
+                        logger.error(
+                            "EDINET batch aborted after %d consecutive failures: %s",
+                            consecutive_failures,
+                            e,
+                        )
+                        break
 
                 if i % progress_interval == 0:
                     logger.info(
@@ -583,7 +649,9 @@ class EdinetAggregateUpdateService:
         # - 処理結果（総件数・処理済み件数・保存件数・失敗件数）を集計して返します。
         ##########################################################
         result = {
-            "status": "completed",
+            "status": "failed" if aborted else "completed",
+            "aborted": aborted,
+            "consecutive_failures": consecutive_failures,
             "total_documents": total_docs,
             "processed_documents": processed_docs,
             "saved_items": saved_items,

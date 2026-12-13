@@ -26,6 +26,7 @@ class BatchProcessingSettings(BaseSettings):
         operation_timeout (int): 全体操作のタイムアウト（秒）.
         rate_limit_calls (int): 指定期間内の API 呼び出し上限.
         rate_limit_period (int): レート制限の時間窓（秒）.
+        max_consecutive_failures (int): EDINETバッチの連続失敗による早期中止閾値.
     """
 
     # バッチサイズ
@@ -71,6 +72,14 @@ class BatchProcessingSettings(BaseSettings):
         ge=60,
         le=86400,
         description="Rate limit time window in seconds",
+    )
+
+    # EDINETバッチ早期中止: 連続失敗がこの件数に達したら残ドキュメントを処理せず中止する
+    max_consecutive_failures: int = Field(
+        default=5,
+        ge=1,
+        le=1000,
+        description="Abort EDINET batch after this many consecutive document failures",
     )
 
     model_config = SettingsConfigDict(
