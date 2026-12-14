@@ -89,6 +89,12 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
             "jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults",
             # IFRS 財務諸表の基本 EPS
             "jpigp_cor:BasicEarningsLossPerShareIFRS",
+            # IFRS 概要表の基本 EPS（PR12: トヨタ 2025-03 期実書類 S100VWVY で確認。
+            # 連結 359.56 円。従来候補は単体（NonConsolidatedMember）290.15 円しか無かった）
+            "jpcrp_cor:BasicEarningsLossPerShareIFRSSummaryOfBusinessResults",
+            # IFRS 財務諸表の「基本・希薄化後同額」表記（PR12: 同実書類で連結 359.56 円）。
+            # 希薄化後 EPS 専用要素は別概念のため、基本 EPS 候補には入れない。
+            "jpigp_cor:BasicAndDilutedEarningsLossPerShareIFRS",
         ],
         # map to new semantic name `operating_income` (営業利益)
         "operating_income": [
@@ -230,13 +236,90 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
             parsed_xbrl, self.XBRL_TAGS.get("operating_income", []), contexts
         )
 
+    # 拡張タクソノミ（会社独自名前空間）の売上収益ローカル名。
+    #
+    # 一部の IFRS 企業（PR12: トヨタ 7203、実書類 S100VWVY・提出 2025-06-18 で確認）は
+    # 連結売上収益を標準要素ではなく会社独自の拡張名前空間
+    # （例: jpcrp030000-asr_E02144-000。会社・書類ごとに prefix が変わる）で提出する。
+    # prefix は固定できないため、ローカル名（prefix の後ろ）だけで一致させる。
+    #
+    # 誤拾い対策:
+    # - 既存の標準候補（日本基準→IFRS→概要表→業種別営業収益）より後ろで試すため、
+    #   標準要素がある書類では従来どおりそちらが優先される。
+    # - member なし連結コンテキスト（select_contexts 後）でのみ探すため、
+    #   セグメント値（SalesRevenuesIFRS 等の member 付き）や単体値（NonConsolidatedMember）は拾わない。
+    # - 売上総額を表さないローカル名は入れない（SalesOfProductsIFRS=製品売上のみ、
+    #   IntersegmentOperatingRevenuesIFRS=セグメント間消去対象）。
+    # - 銀行の経常収益（OrdinaryIncome*）は売上とは別概念として引き続き含めない。
+    EXTENSION_NET_SALES_LOCAL_NAMES = [
+        "TotalNetRevenuesIFRS",
+        "SalesRevenuesIFRS",
+        "OperatingRevenuesIFRSKeyFinancialData",
+        "OperatingRevenueFromExternalCustomersIFRS",
+    ]
+
     def extract_net_sales(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
     ) -> Optional[float]:
-        """売上高（Net Sales）を抽出して返す。見つからなければ None を返す."""
-        return self.extract_numeric_from_xbrl(
+        """売上高（Net Sales）を抽出して返す。見つからなければ None を返す.
+
+        標準候補で取れなければ、拡張タクソノミ（会社独自名前空間）の
+        売上収益要素をローカル名一致で探す（member なし連結コンテキスト限定）。
+        """
+        value = self.extract_numeric_from_xbrl(
             parsed_xbrl, self.XBRL_TAGS.get("net_sales", []), contexts
         )
+        if value is not None:
+            return value
+        return self._extract_extension_net_sales(parsed_xbrl, contexts)
+
+    def _extract_extension_net_sales(
+        self, parsed_xbrl: Any, contexts: List[str]
+    ) -> Optional[float]:
+        """拡張タクソノミ名前空間の売上収益をローカル名一致で探して返す.
+
+        `edinet_xbrl` は要素キーを `prefix:localname`（小文字化）で保持するため、
+        prefix が会社・書類ごとに変わる拡張要素はローカル名の接尾辞一致で見つける。
+        探索コンテキストは `select_contexts` 済みの `contexts` のため、
+        member 付き（セグメント・単体）はここには含まれず誤拾いしない。
+        """
+        get_keys = getattr(parsed_xbrl, "get_keys", None)
+        get_data_list = getattr(parsed_xbrl, "get_data_list", None)
+        if not callable(get_keys) or not callable(get_data_list):
+            return None
+
+        # 候補ローカル名の小文字化した接尾辞（":totalnetrevenuesifrs" 形式）
+        suffixes = [f":{name.lower()}" for name in self.EXTENSION_NET_SALES_LOCAL_NAMES]
+        try:
+            keys = list(get_keys())
+        except Exception:
+            return None
+
+        for suffix in suffixes:
+            for key in keys:
+                if not isinstance(key, str) or not key.lower().endswith(suffix):
+                    continue
+                try:
+                    entries = get_data_list(key)
+                except Exception:
+                    continue
+                for entry in entries or []:
+                    if getattr(entry, "get_context_ref", None) is None:
+                        continue
+                    if entry.get_context_ref() not in contexts:
+                        continue
+                    val = None
+                    if hasattr(entry, "get_value"):
+                        val = entry.get_value()
+                    elif hasattr(entry, "value"):
+                        val = entry.value
+                    if val is None:
+                        continue
+                    try:
+                        return float(str(val).replace(",", ""))
+                    except (TypeError, ValueError):
+                        continue
+        return None
 
 
 __all__ = ["EdinetProfitAndLossParser"]

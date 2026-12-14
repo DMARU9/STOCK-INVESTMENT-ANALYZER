@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  出典: トヨタ自動車株式会社 有価証券報告書（2024-04-01〜2025-03-31、期末2025-03-31）
+        提出2025-06-18、EDINET doc_id=S100VWVY（JPX/EDINET: 証券コード 7203、提出者 EDINET コード E02144）
+        ※ パブリックドキュメントの XBRL インスタンス実測に基づく最小再構成（実書類そのものではない）。
+        実測は 2026-12-14、Oracle 経由 EDINET API で抽出した要素名・値（粗い）による。
+  構造: IFRS 適用企業だが、売上収益（連結）は標準要素（jpigp_cor:RevenueIFRS 等）ではなく
+        トヨタ独自の拡張タクソノミ要素（prefix=jpcrp030000-asr_E02144-000、会社・書類ごとに変わる）で
+        提出されている。標準要素（jppfs_cor:NetSales / jpcrp_cor:NetSalesSummaryOfBusinessResults）は
+        単体（NonConsolidatedMember）でしか存在しないため、連結売上を取りこぼす（PR12 の対象）。
+        EPS は標準要素だが、候補リストに無い要素名
+        （jpcrp_cor:BasicEarningsLossPerShareIFRSSummaryOfBusinessResults /
+          jpigp_cor:BasicAndDilutedEarningsLossPerShareIFRS）を使っているため取りこぼす。
+  数値: 実測の連結公表値（円単位、XBRL の値そのまま）
+        - 売上収益（連結） 48,036,704,000,000 円 = 48.04 兆円
+          拡張: TotalNetRevenuesIFRS / SalesRevenuesIFRS（memberなし）/
+                OperatingRevenuesIFRSKeyFinancialData / OperatingRevenueFromExternalCustomersIFRS（memberなし）
+          ※ 誤拾い候補: SalesOfProductsIFRS=43,598,877,000,000（製品売上のみ、総額ではない）/
+                       IntersegmentOperatingRevenuesIFRS（セグメント間消去対象）
+                       SalesRevenuesIFRS セグメント値（自動車43.20兆/金融4.48兆/その他1.45兆/消去-1.09兆）
+                       OperatingRevenueFromExternalCustomersIFRS セグメント値
+                       は拾わないこと。
+        - 営業利益（連結） 4,80x,xxx,xxx,xxx 円台（背景実測 4.80 兆円。営業利益の要素対応は PR12 対象外のため概数）
+        - EPS（連結・基本） 359.56 円
+          jpcrp_cor:BasicEarningsLossPerShareIFRSSummaryOfBusinessResults /
+          jpigp_cor:BasicAndDilutedEarningsLossPerShareIFRS（基本・希薄化後同額表記）
+          ※ 希薄化後（Diluted...IFRSSummaryOfBusinessResults=359.56）は基本EPS候補の後に置くこと。
+        - 単体売上 18,277,671,000,000 円（18.28 兆円、NonConsolidatedMember）
+        - 単体 EPS 290.15 円（NonConsolidatedMember）
+  ※ 実書類取得には EDINET サブスクリプションキーが必要なため、本フィクスチャは実測に基づく最小再構成。
+-->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+    xmlns:jpcrp030000-asr_E02144-000="http://disclosure.edinet-fsa.go.jp/jpcrp030000/asr/001/E02144-000/2025-03-31/01/2025-06-18"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor"
+    xmlns:jpigp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpigp/2024-12-31/jpigp_cor"
+    xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2024-12-31/jpdei_cor">
+
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="FilingDateInstant">有</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-18</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_SegmentMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp030000-asr_E02144-000:SegmentAxis">jpcrp030000-asr_E02144-000:AutomotiveSegmentMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_SegmentMemberFinancialServices">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp030000-asr_E02144-000:SegmentAxis">jpcrp030000-asr_E02144-000:FinancialServicesSegmentMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_SegmentMemberOther">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp030000-asr_E02144-000:SegmentAxis">jpcrp030000-asr_E02144-000:OtherSegmentMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearDuration_SegmentMemberElimination">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp030000-asr_E02144-000:SegmentAxis">jpcrp030000-asr_E02144-000:EliminationSegmentMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:context id="CurrentYearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYShares"><xbrli:divide>
+    <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
+  </xbrli:divide></xbrli:unit>
+  <xbrli:unit id="Pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>
+
+  <!-- 連結（無印コンテキスト）: 拡張タクソノミの売上収益 -->
+  <jpcrp030000-asr_E02144-000:TotalNetRevenuesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036704000000</jpcrp030000-asr_E02144-000:TotalNetRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:SalesRevenuesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036704000000</jpcrp030000-asr_E02144-000:SalesRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:OperatingRevenuesIFRSKeyFinancialData contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036704000000</jpcrp030000-asr_E02144-000:OperatingRevenuesIFRSKeyFinancialData>
+  <jpcrp030000-asr_E02144-000:OperatingRevenueFromExternalCustomersIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036704000000</jpcrp030000-asr_E02144-000:OperatingRevenueFromExternalCustomersIFRS>
+
+  <!-- 連結 EPS（標準要素だが既存候補に無い） -->
+  <jpcrp_cor:BasicEarningsLossPerShareIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">359.56</jpcrp_cor:BasicEarningsLossPerShareIFRSSummaryOfBusinessResults>
+  <jpigp_cor:BasicAndDilutedEarningsLossPerShareIFRS contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">359.56</jpigp_cor:BasicAndDilutedEarningsLossPerShareIFRS>
+  <jpcrp_cor:DilutedEarningsLossPerShareIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">359.56</jpcrp_cor:DilutedEarningsLossPerShareIFRSSummaryOfBusinessResults>
+
+  <!-- 誤拾い候補（連結・無印でも総額ではない）: 拾わないこと -->
+  <jpcrp030000-asr_E02144-000:SalesOfProductsIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">43598877000000</jpcrp030000-asr_E02144-000:SalesOfProductsIFRS>
+  <jpcrp030000-asr_E02144-000:IntersegmentOperatingRevenuesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-1090000000000</jpcrp030000-asr_E02144-000:IntersegmentOperatingRevenuesIFRS>
+
+  <!-- 営業利益（連結）。要素対応は PR12 対象外（背景実測で連結値が取れている）のため概数 -->
+  <jpigp_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4800000000000</jpigp_cor:OperatingProfitLossIFRS>
+
+  <jpigp_cor:AssetsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">93600000000000</jpigp_cor:AssetsIFRS>
+
+  <!-- セグメント（member付き）: SalesRevenuesIFRS のセグメント値は拾わないこと。
+       実測: 自動車43.20兆 / 金融4.48兆 / その他1.45兆 / 消去-1.09兆円相当 -->
+  <jpcrp030000-asr_E02144-000:SalesRevenuesIFRS contextRef="CurrentYearDuration_SegmentMember" unitRef="JPY" decimals="-6">43200000000000</jpcrp030000-asr_E02144-000:SalesRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:SalesRevenuesIFRS contextRef="CurrentYearDuration_SegmentMemberFinancialServices" unitRef="JPY" decimals="-6">4480000000000</jpcrp030000-asr_E02144-000:SalesRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:SalesRevenuesIFRS contextRef="CurrentYearDuration_SegmentMemberOther" unitRef="JPY" decimals="-6">1450000000000</jpcrp030000-asr_E02144-000:SalesRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:SalesRevenuesIFRS contextRef="CurrentYearDuration_SegmentMemberElimination" unitRef="JPY" decimals="-6">-1090000000000</jpcrp030000-asr_E02144-000:SalesRevenuesIFRS>
+  <jpcrp030000-asr_E02144-000:OperatingRevenueFromExternalCustomersIFRS contextRef="CurrentYearDuration_SegmentMember" unitRef="JPY" decimals="-6">43200000000000</jpcrp030000-asr_E02144-000:OperatingRevenueFromExternalCustomersIFRS>
+
+  <!-- 個別（NonConsolidatedMember）: 標準要素は単体のみ。連結コンテキストで拾わないこと -->
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">18277671000000</jppfs_cor:NetSales>
+  <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">18277671000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>
+  <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPYShares" decimals="2">290.15</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
+
+  <jpigp_cor:AssetsIFRS contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">50000000000000</jpigp_cor:AssetsIFRS>
+
+</xbrli:xbrl>

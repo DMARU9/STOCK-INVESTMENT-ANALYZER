@@ -42,6 +42,7 @@ from app.services.data_synchronization.market_data.edinet.stock_dividend.parser 
 FIXTURES = Path(__file__).resolve().parents[6] / "tests" / "fixtures" / "edinet_xbrl"
 
 TOYOTA = FIXTURES / "toyota_7203_fy2025_jpgaap_consolidated.xbrl"
+TOYOTA_IFRS_EXT = FIXTURES / "toyota_7203_fy2025_ifrs_extension_consolidated.xbrl"
 SONY_IFRS = FIXTURES / "sony_6758_fy2025_ifrs_consolidated.xbrl"
 MUFG_BANK = FIXTURES / "mufg_8306_fy2025_bank_consolidated.xbrl"
 NOMURA_SEC = FIXTURES / "nomura_8604_fy2025_securities_consolidated.xbrl"
@@ -205,3 +206,41 @@ def test_standalone_only_bs_is_marked_not_consolidated() -> None:
 
     assert current["is_consolidated"] is False
     assert current["total_assets"] == pytest.approx(8_000_000_000)
+
+
+# --- PR12: トヨタ型（IFRS 拡張タクソノミ）の売上・EPS 取りこぼし ---
+
+
+def test_toyota_ifrs_extension_extracts_consolidated_net_sales_and_eps() -> None:
+    """トヨタ型: 拡張タクソノミの連結売上収益と IFRS 概要表 EPS を取得する（PR12）.
+
+    実書類 S100VWVY（提出 2025-06-18、期末 2025-03-31）実測に基づく最小再構成。
+    修正前は net_sales / eps が None（標準要素は単体のみ）だった。
+    """
+    result = _parse_with(EdinetProfitAndLossParser(), TOYOTA_IFRS_EXT)
+    current = result["current"]
+
+    assert current["is_consolidated"] is True
+    assert current["candidate_contexts"] == "CurrentYearDuration"
+    # 連結売上収益 48,036,704,000,000 円（拡張 TotalNetRevenuesIFRS 等、member なし）
+    assert current["net_sales"] == pytest.approx(48_036_704_000_000, rel=1e-6)
+    # 連結 EPS（基本）359.56 円（jpcrp IFRS 概要表 / jpigp BasicAndDiluted）
+    assert current["eps"] == pytest.approx(359.56, rel=1e-6)
+
+
+def test_toyota_ifrs_extension_does_not_pick_segment_or_standalone_sales() -> None:
+    """トヨタ型: セグメント値・単体値・製品売上のみの要素を拾わない（PR12 誤拾い対策）."""
+    result = _parse_with(EdinetProfitAndLossParser(), TOYOTA_IFRS_EXT)
+    current = result["current"]
+
+    # SalesRevenuesIFRS のセグメント値（自動車 43.20 兆円）ではない
+    assert current["net_sales"] != pytest.approx(43_200_000_000_000)
+    # OperatingRevenueFromExternalCustomersIFRS のセグメント値でもない
+    assert current["net_sales"] != pytest.approx(43_200_000_000_000)
+    # SalesOfProductsIFRS（製品売上のみ 43,598,877,000,000 円）は売上総額ではない
+    assert current["net_sales"] != pytest.approx(43_598_877_000_000)
+    # IntersegmentOperatingRevenuesIFRS（消去対象）は売上ではない
+    assert current["net_sales"] != pytest.approx(-1_090_000_000_000)
+    # 単体 NetSales（18.28 兆円）と単体 EPS（290.15 円）ではない
+    assert current["net_sales"] != pytest.approx(18_277_671_000_000)
+    assert current["eps"] != pytest.approx(290.15)
