@@ -244,3 +244,81 @@ def test_toyota_ifrs_extension_does_not_pick_segment_or_standalone_sales() -> No
     # 単体 NetSales（18.28 兆円）と単体 EPS（290.15 円）ではない
     assert current["net_sales"] != pytest.approx(18_277_671_000_000)
     assert current["eps"] != pytest.approx(290.15)
+
+
+# --- PR13: 投資CF・純利益・発行済株式数 ---
+
+from app.services.data_synchronization.market_data.edinet.edinet_cash_flow_statement.converter import (  # noqa: E402
+    EdinetCashFlowStatementConverter,
+)
+
+
+def test_toyota_pr13_three_items_prefer_consolidated() -> None:
+    """PR13 日本基準: 純利益・投資CF・株式数は連結値を選ぶ（単体ではない）."""
+    current = _parse_with(EdinetProfitAndLossParser(), TOYOTA)["current"]
+    assert current["is_consolidated"] is True
+    # 純利益は親会社帰属（ProfitLossAttributableToOwnersOfParent 4.70 兆円）を優先
+    assert current["net_income"] == pytest.approx(4_700_000_000_000, rel=1e-6)
+    assert current["net_income"] != pytest.approx(4_765_086_000_000)
+    assert current["net_income"] != pytest.approx(1_450_000_000_000)
+
+    cf_current = _parse_with(EdinetCashFlowStatementParser(), TOYOTA)["current"]
+    assert cf_current["investing_cf"] == pytest.approx(-1_696_000_000_000, rel=1e-6)
+    assert cf_current["investing_cf"] != pytest.approx(-500_000_000_000)
+
+    bs_current = _parse_with(EdinetBalanceSheetParser(), TOYOTA)["current"]
+    assert bs_current["shares_outstanding"] == 12_647_725_000
+    assert bs_current["shares_outstanding"] != 13_000_000_000
+
+
+def test_pr13_converters_carry_new_fields() -> None:
+    """PR13: converter 経由で新フィールドがモデルに残る."""
+    pl = EdinetProfitAndLossConverter().to_pydantic(
+        {**_parse_with(EdinetProfitAndLossParser(), TOYOTA)["current"], **META}
+    )
+    assert pl.net_income is not None
+    assert int(pl.net_income) == 4_700_000_000_000
+
+    cf = EdinetCashFlowStatementConverter().to_pydantic(
+        {
+            **_parse_with(EdinetCashFlowStatementParser(), TOYOTA)["current"],
+            **META,
+        }
+    )
+    assert cf.investing_cf is not None
+    assert int(cf.investing_cf) == -1_696_000_000_000
+
+    from app.services.data_synchronization.market_data.edinet.balance_sheet.converter import (
+        EdinetBalanceSheetConverter as _BsConv,
+    )
+
+    bs = _BsConv().to_pydantic(
+        {**_parse_with(EdinetBalanceSheetParser(), TOYOTA)["current"], **META}
+    )
+    assert bs.shares_outstanding == 12_647_725_000
+
+
+def test_sony_pr13_ifrs_three_items() -> None:
+    """PR13 IFRS: 純利益・投資CF・株式数を jpigp/概要表から取得する."""
+    current = _parse_with(EdinetProfitAndLossParser(), SONY_IFRS)["current"]
+    assert current["net_income"] == pytest.approx(1_020_000_000_000, rel=1e-6)
+    assert current["net_income"] != pytest.approx(1_078_915_000_000)
+
+    cf_current = _parse_with(EdinetCashFlowStatementParser(), SONY_IFRS)["current"]
+    assert cf_current["investing_cf"] == pytest.approx(-800_000_000_000, rel=1e-6)
+
+    bs_current = _parse_with(EdinetBalanceSheetParser(), SONY_IFRS)["current"]
+    assert bs_current["shares_outstanding"] == 6_120_000_000
+
+
+def test_standalone_pr13_items_marked_not_consolidated() -> None:
+    """PR13 単体のみ: 3項目を取得しつつ is_consolidated=False のまま."""
+    current = _parse_with(EdinetProfitAndLossParser(), STANDALONE_ONLY)["current"]
+    assert current["is_consolidated"] is False
+    assert current["net_income"] == pytest.approx(190_000_000)
+    cf_current = _parse_with(EdinetCashFlowStatementParser(), STANDALONE_ONLY)["current"]
+    assert cf_current["is_consolidated"] is False
+    assert cf_current["investing_cf"] == pytest.approx(-120_000_000)
+    bs_current = _parse_with(EdinetBalanceSheetParser(), STANDALONE_ONLY)["current"]
+    assert bs_current["is_consolidated"] is False
+    assert bs_current["shares_outstanding"] == 20_000_000

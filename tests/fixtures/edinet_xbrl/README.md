@@ -18,3 +18,13 @@ EDINET から取得したインスタンス文書をそのまま置くこと。
 
 数値は公表値の概数。構造は EDINET の XBRL インスタンス（`xbrli:context` + `contextRef`）に
 準拠し、`edinet_xbrl` パッケージでそのままパースできる。
+
+## PR13: 投資CF・純利益・発行済株式数の追加
+
+| フィクスチャ | 追加要素（PR13） | 検証 |
+|---|---|---|
+| toyota_7203_fy2025_jpgaap_consolidated.xbrl | `jppfs_cor:ProfitLossAttributableToOwnersOfParent`（連結4.70兆円/単体1.45兆円）、`jppfs_cor:NetCashProvidedByUsedInInvestmentActivities`（連結-1.696兆円/単体-5000億円）、連結概要表株式数 `jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults` 12,647,725,000株、単体 `jppfs_cor:TotalNumberOfIssuedShares` 13,000,000,000株 | 連結優先・親会社帰属優先・負数保持 |
+| sony_6758_fy2025_ifrs_consolidated.xbrl | `jpigp_cor:ProfitLossAttributableToOwnersOfParentIFRS`（1.02兆円）、`jpigp_cor:NetCashProvidedByUsedInInvestingActivitiesIFRS`（-8000億円）、概要表株式数 6,120,000,000株ほか IFRS 概要表系 | IFRS でも3項目取得 |
+| standalone_only_fy2025_jpgaap_nonconsolidated.xbrl | 単体のみ（DEI=無）で3項目を同コンテキストに追加 | `is_consolidated=False` のまま単体値を取得 |
+
+要素名の根拠は PR 本文に記載。数値は公表値に基づく最小再構成（概数）。

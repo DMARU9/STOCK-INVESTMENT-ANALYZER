@@ -43,12 +43,15 @@
     <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
     <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
   </xbrli:divide></xbrli:unit>
+  <xbrli:unit id="Shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
 
   <!-- IFRS 要素（jpigp_cor）。要素名は EDINET タクソノミ 2026-12-01 で実在確認済み -->
   <jpigp_cor:RevenueIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpigp_cor:RevenueIFRS>
   <jpigp_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1407093000000</jpigp_cor:OperatingProfitLossIFRS>
   <jpigp_cor:ProfitLossIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1078915000000</jpigp_cor:ProfitLossIFRS>
+  <jpigp_cor:ProfitLossAttributableToOwnersOfParentIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1020000000000</jpigp_cor:ProfitLossAttributableToOwnersOfParentIFRS>
   <jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">2058000000000</jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS>
+  <jpigp_cor:NetCashProvidedByUsedInInvestingActivitiesIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-800000000000</jpigp_cor:NetCashProvidedByUsedInInvestingActivitiesIFRS>
   <jpigp_cor:BasicEarningsLossPerShareIFRS contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">174.41</jpigp_cor:BasicEarningsLossPerShareIFRS>
   <jpigp_cor:AssetsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">35805000000000</jpigp_cor:AssetsIFRS>
   <jpigp_cor:EquityIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">12000000000000</jpigp_cor:EquityIFRS>
@@ -56,5 +59,10 @@
 
   <!-- 概要表には IFRS 企業でも共通の概要要素が出る -->
   <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>
+
+  <!-- PR13: 株式数（期末・概要表）と投資CF・当期純利益（IFRS概要表）の確認用 -->
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant" unitRef="Shares" decimals="0">6120000000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
+  <jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1020000000000</jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults>
+  <jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-800000000000</jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults>
 
 </xbrli:xbrl>

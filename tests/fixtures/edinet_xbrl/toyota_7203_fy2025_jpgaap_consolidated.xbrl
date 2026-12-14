@@ -16,6 +16,13 @@
         - 連結自己資本比率 36.8 %
         - 連結BPS 2,796.03 円
         - 年間配当 90 円
+        - 連結投資CF -1,696,000 百万円（PR13 で追加した要素の確認用）
+        - 連結純利益は ProfitLoss（親会社帰属と非支配持分を含む当期純利益全体）
+          4,765,086 百万円と ProfitLossAttributableToOwnersOfParent
+          （親会社帰属）4,700,000 百万円を併記し、親会社帰属が優先されることを検証する。
+        - 発行済株式数（期末）連結は概要表 TotalNumberOfIssuedSharesSummaryOfBusinessResults
+          12,647,725,000 株、単体は ProfitLoss と同じ値の要素で
+          TotalNumberOfIssuedShares 13,000,000,000 株を入れる（PR13）。
         ※ 公表値の概数。実書類取得には EDINET サブスクリプションキーが必要なため、
           本フィクスチャは実書類の構造を再現したもの。
 -->
@@ -69,12 +76,15 @@
     <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>
   </xbrli:divide></xbrli:unit>
   <xbrli:unit id="Pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="Shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
 
   <!-- 連結（無印コンテキスト） -->
   <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036717000000</jppfs_cor:NetSales>
   <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4795586000000</jppfs_cor:OperatingIncome>
   <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4765086000000</jppfs_cor:ProfitLoss>
+  <jppfs_cor:ProfitLossAttributableToOwnersOfParent contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4700000000000</jppfs_cor:ProfitLossAttributableToOwnersOfParent>
   <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4119863000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
+  <jppfs_cor:NetCashProvidedByUsedInInvestmentActivities contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-1696000000000</jppfs_cor:NetCashProvidedByUsedInInvestmentActivities>
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">369.24</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
   <jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYShares" decimals="2">90</jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults>
 
@@ -83,12 +93,15 @@
   <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">34460000000000</jppfs_cor:ShareholdersEquity>
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant" unitRef="JPYShares" decimals="2">2796.03</jppfs_cor:NetAssetsPerShareSummary>
   <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant" unitRef="Pure" decimals="1">0.368</jppfs_cor:EquityToAssetRatio>
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant" unitRef="Shares" decimals="0">12647725000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
 
   <!-- 個別（NonConsolidatedMember）: 誤って選ばれると単体値になる -->
   <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">18280000000000</jppfs_cor:NetSales>
   <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1200000000000</jppfs_cor:OperatingIncome>
   <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1500000000000</jppfs_cor:ProfitLoss>
+  <jppfs_cor:ProfitLossAttributableToOwnersOfParent contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">1450000000000</jppfs_cor:ProfitLossAttributableToOwnersOfParent>
   <jppfs_cor:NetCashProvidedByUsedInOperatingActivities contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">900000000000</jppfs_cor:NetCashProvidedByUsedInOperatingActivities>
+  <jppfs_cor:NetCashProvidedByUsedInInvestmentActivities contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">-500000000000</jppfs_cor:NetCashProvidedByUsedInInvestmentActivities>
   <jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPYShares" decimals="2">110.05</jpcrp_cor:BasicEarningsLossPerShareSummaryOfBusinessResults>
 
   <jppfs_cor:Assets contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">50000000000000</jppfs_cor:Assets>
@@ -96,6 +109,7 @@
   <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPY" decimals="-6">17000000000000</jppfs_cor:ShareholdersEquity>
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPYShares" decimals="2">1400.00</jppfs_cor:NetAssetsPerShareSummary>
   <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Pure" decimals="1">0.34</jppfs_cor:EquityToAssetRatio>
+  <jppfs_cor:TotalNumberOfIssuedShares contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">13000000000</jppfs_cor:TotalNumberOfIssuedShares>
 
   <!-- セグメント（member付き）: 除外されるべき -->
   <xbrli:context id="CurrentYearDuration_SegmentMember">

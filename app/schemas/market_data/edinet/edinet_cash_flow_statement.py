@@ -31,6 +31,7 @@ class EdinetCashFlowStatementBase(BaseModel):
     report_type: str = Field(..., description="報告種別", max_length=20)
 
     operating_cf: Optional[Decimal] = Field(None, description="営業キャッシュフロー（百万円）")
+    investing_cf: Optional[Decimal] = Field(None, description="投資キャッシュフロー")
 
     candidate_contexts: Optional[str] = Field(None, description="候補コンテキスト", max_length=50)
     candidate_keys: Optional[str] = Field(None, description="候補キー", max_length=50)
@@ -43,7 +44,7 @@ class EdinetCashFlowStatementBase(BaseModel):
             return v
         return v.strip()
 
-    @field_validator("operating_cf", mode="before")
+    @field_validator("operating_cf", "investing_cf", mode="before")
     @classmethod
     def _to_decimal(cls, v):
         if v is None:
@@ -72,6 +73,7 @@ class EdinetCashFlowStatementLatest(BaseModel):
     sec_code: str = Field(..., description="証券コード", max_length=10)
     period_end_date: date = Field(..., description="決算期末日")
     operating_cf: Optional[Decimal] = Field(None, description="営業キャッシュフロー（百万円）")
+    investing_cf: Optional[Decimal] = Field(None, description="投資キャッシュフロー")
 
 
 __all__ = [

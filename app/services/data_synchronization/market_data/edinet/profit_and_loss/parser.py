@@ -102,6 +102,26 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
             "jpigp_cor:OperatingProfitLossIFRS",
         ],
         # 売上高（Net Sales）
+        # 純利益（PR13）。定義: 親会社の所有者に帰属する当期利益を優先する。
+        # kabu-portfolio 側の表示（EPS と同じ「株主帰属」概念）と整合させるため、
+        # 当期純利益全体（ProfitLoss / ProfitLossIFRS）より親会社帰属要素を先に置く。
+        # 親会社帰属が無い単体書類では ProfitLoss（当期純利益全体=当期純利益）に落ちる。
+        "net_income": [
+            # 日本基準（財務諸表）: 親会社の所有者に帰属する当期純利益
+            "jppfs_cor:ProfitLossAttributableToOwnersOfParent",
+            # IFRS（財務諸表）: 親会社の所有者に帰属する当期利益
+            "jpigp_cor:ProfitLossAttributableToOwnersOfParentIFRS",
+            # 日本基準（財務諸表）: 当期純利益（親会社帰属が無い場合のフォールバック）
+            "jppfs_cor:ProfitLoss",
+            # IFRS（財務諸表）: 当期利益
+            "jpigp_cor:ProfitLossIFRS",
+            # 概要表: 親会社帰属（IFRS）
+            "jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults",
+            # 概要表: 親会社帰属（日本基準）
+            "jpcrp_cor:ProfitLossAttributableToOwnersOfParentSummaryOfBusinessResults",
+            # 概要表: 当期利益（IFRS）
+            "jpcrp_cor:ProfitLossIFRSSummaryOfBusinessResults",
+        ],
         "net_sales": [
             # 日本基準
             "jppfs_cor:NetSales",
@@ -190,6 +210,9 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
         eps = self.extract_eps(parsed_xbrl, root, contexts)
         operating_income = self.extract_operating_income(parsed_xbrl, root, contexts)
         net_sales = self.extract_net_sales(parsed_xbrl, root, contexts)
+        net_income = self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS.get("net_income", []), contexts
+        )
         consolidation = self.determine_consolidation(root, contexts)
         period_end = self.get_period_end_date(root, contexts)
 
@@ -214,6 +237,7 @@ class EdinetProfitAndLossParser(BaseParser, XMLParserMixin):
         return {
             "eps": eps,
             "net_sales": net_sales,
+            "net_income": net_income,
             "operating_income": operating_income,
             "period_end": period_end,
             "period_end_date": period_end_date,
