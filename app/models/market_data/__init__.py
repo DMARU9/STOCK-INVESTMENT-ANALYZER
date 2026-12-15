@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .disclosure import DisclosureEvent
 from .dividend_yield_history import DividendYieldHistory
 from .edinet import (
     EdinetCashFlowStatement,
@@ -26,6 +27,7 @@ from .stock_master import (
 from .stock_price import Stocks1d, Stocks1h
 
 __all__ = [
+    "DisclosureEvent",
     "DividendYieldHistory",
     "Nikkei2251d",
     "RelativeStrength",
