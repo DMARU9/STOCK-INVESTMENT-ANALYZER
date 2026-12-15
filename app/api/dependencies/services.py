@@ -589,6 +589,7 @@ def get_edinet_aggregate_update_service(  # noqa: E501
         parser_saver_pairs=cast(Any, parser_saver_pairs),
         dividend_metrics_service=dividend_metrics_service,
         max_consecutive_failures=get_settings().batch.max_consecutive_failures,
+        max_workers=get_settings().batch.edinet_max_workers,
     )
 
 

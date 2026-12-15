@@ -82,6 +82,15 @@ class BatchProcessingSettings(BaseSettings):
         description="Abort EDINET batch after this many consecutive document failures",
     )
 
+    # EDINET取得の並列数: ダウンロード・解析を同時に行う件数（既定1=逐次で安全側、
+    # 全期間再取得時は再取得ランナーで10等を指定）。書き込みは並列数によらず直列化される。
+    edinet_max_workers: int = Field(
+        default=1,
+        ge=1,
+        le=50,
+        description="Max concurrent EDINET download/parse workers (default 1 = sequential)",
+    )
+
     model_config = SettingsConfigDict(
         env_prefix="BATCH_",
         env_file=".env",
