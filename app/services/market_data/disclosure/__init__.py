@@ -23,6 +23,21 @@ from .forecast_revision_extractor import (
 )
 from .forecast_revision_service import ForecastRevisionBatchResult, ForecastRevisionService
 from .jpx_archive_service import JpxArchiveService
+from .large_shareholding_extractor import (
+    ExtractedReport,
+    ExtractedShareholder,
+    LargeShareholdingExtractionResult,
+    extract_shareholding_from_ixbrl,
+    extract_shareholding_from_zip,
+)
+from .large_shareholding_service import (
+    DOC_TYPE_LARGE_SHAREHOLDING,
+    DOC_TYPE_LARGE_SHAREHOLDING_CORRECTION,
+    LargeShareholdingBatchResult,
+    LargeShareholdingService,
+    is_large_shareholding_doc,
+    parse_submit_datetime,
+)
 from .tdnet_service import TdnetDisclosureService
 
 __all__ = [
@@ -38,6 +53,17 @@ __all__ = [
     "RevisionExtractionResult",
     "ForecastRevisionBatchResult",
     "ForecastRevisionService",
+    "DOC_TYPE_LARGE_SHAREHOLDING",
+    "DOC_TYPE_LARGE_SHAREHOLDING_CORRECTION",
+    "ExtractedReport",
+    "ExtractedShareholder",
+    "LargeShareholdingBatchResult",
+    "LargeShareholdingExtractionResult",
+    "LargeShareholdingService",
+    "extract_shareholding_from_ixbrl",
+    "extract_shareholding_from_zip",
+    "is_large_shareholding_doc",
+    "parse_submit_datetime",
     "JpxArchiveService",
     "TdnetDisclosureService",
     "classify_disclosure_title",
