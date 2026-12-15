@@ -33,6 +33,7 @@ async def process_date_range(  # pylint: disable=too-many-arguments,too-many-pos
     start_date: date,
     end_date: date,
     max_documents: int | None = Query(None, ge=1),
+    max_workers: int | None = Query(None, ge=1, le=50),
     progress_interval: int = Query(10, gt=0),
     transaction_atomic: bool = Query(True),
     service: EdinetAggregateUpdateService = Depends(get_edinet_aggregate_update_service),
@@ -53,6 +54,8 @@ async def process_date_range(  # pylint: disable=too-many-arguments,too-many-pos
             - `edinet_cash_flow_statement`
             - `edinet_stock_dividend`
     """
+    if max_workers is not None:
+        service.max_workers = max_workers
     try:  # pylint: disable=R0913,R0917
         result = await service.process_date_range(
             start_date=start_date,

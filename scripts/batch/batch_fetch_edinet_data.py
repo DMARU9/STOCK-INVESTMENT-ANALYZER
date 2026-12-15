@@ -78,6 +78,7 @@ def _run(
     end_date: date,
     progress_interval: int = 10,
     max_documents: int | None = None,
+    max_workers: int | None = None,
 ) -> Dict[str, Any]:
     """EDINET バッチ API を呼び出し、結果を返します。
 
@@ -111,6 +112,9 @@ def _run(
 
     if max_documents is not None:
         params["max_documents"] = max_documents
+
+    if max_workers is not None:
+        params["max_workers"] = max_workers
 
     try:
         response = client.post("/api/v1/edinet/process-date-range", params=params)
@@ -199,6 +203,12 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Maximum number of documents to process (default: None, process all)",
     )
+    p.add_argument(
+        "--max-workers",
+        type=int,
+        default=None,
+        help="Maximum concurrent EDINET download/parse workers (default: None = setting, e.g. 10 for full re-fetch)",
+    )
     return p.parse_args()
 
 
@@ -233,6 +243,7 @@ def main() -> None:
                 end_date=end_date,
                 progress_interval=args.progress_interval,
                 max_documents=args.max_documents,
+                max_workers=args.max_workers,
             )
 
             # Step 4: 結果ログ出力
