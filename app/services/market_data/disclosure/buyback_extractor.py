@@ -283,6 +283,23 @@ def _section_bounds(lines: list[str]) -> dict[str, tuple[int, int]]:
         bounds["cumulative"] = (cumulative_start, end)
     if reference_start is not None:
         bounds["reference"] = (reference_start, n)
+        # ご参考節内に枠の再掲（決議内容）がある場合は authorized として抽出します。
+        # jig.jp型: 「1. YYYY年M月D日開催の取締役会における決議内容」配下の (2)(3)(4)。
+        # りそな型: 「YYYY年M月D日開催の取締役会における自己株式取得に関する決議内容」配下。
+        # 累計節がご参考節の内側にある場合は、枠節を累計節開始直前までで切ります。
+        auth_start = None
+        for idx in range(reference_start, n):
+            squeezed = _squeeze_spaces(lines[idx].strip())
+            if "決議内容" in squeezed and ("取締役会" in squeezed or "自己株式取得" in squeezed):
+                auth_start = idx
+                break
+        if auth_start is not None:
+            auth_end = (
+                cumulative_start
+                if cumulative_start is not None and cumulative_start > auth_start
+                else n
+            )
+            bounds["reference_authorization"] = (auth_start, auth_end)
     return bounds
 
 
@@ -321,9 +338,12 @@ def _parse_authorized_block(
 ) -> None:
     """取得し得る株式の総数／取得価額の総額／取得期間／取得方法を抽出します."""
     shares_idx = _find_label_line(lines, "取得し得る株式の総数")
+    if shares_idx is None:
+        # りそな型の再掲: 「取得する株式の総数」
+        shares_idx = _find_label_line(lines, "取得する株式の総数")
     if shares_idx is not None:
         extracted.authorized_shares = _find_number_near(
-            lines, shares_idx, r"([\d,]{4,})\s*株"
+            lines, shares_idx, r"([\d,]{1,})\s*株"
         )
         # 割合はラベル行と直後2行の括弧内「割合：X%」から探します。
         window = "".join(lines[shares_idx : shares_idx + 3])
@@ -483,23 +503,7 @@ def extract_buyback_from_text(
     # status 節（取得状況）があれば当該期間実績として抽出します。
     status_lines = _slice(lines, bounds, "status")
     if status_lines:
-        before_auth = (
-            extracted.authorized_shares,
-            extracted.authorized_amount_yen,
-            extracted.authorized_period_start,
-            extracted.authorized_period_end,
-        )
         _parse_status_block(status_lines, extracted)
-        # 状況節にも枠の再掲がある場合は枠として保持します（status開示の再掲形式）。
-        # ただし当該期間実績（period_*）を優先し、枠は未設定時のみ補完します。
-        if extracted.authorized_shares is None:
-            idx = _find_label_line(status_lines, "取得し得る株式の総数")
-            if idx is not None:
-                # 状況節の枠再掲は (2) に現れるため、period_shares とは別に保持します。
-                pass
-        # 枠が未設定で状況節に枠再掲（累計節の前）がある場合は authorized に入れます。
-        # （jig.jp型: 状況節直後に枠の (2)(3)(4) が続く形式）
-        _ = before_auth
 
     # cumulative 節（累計）があれば累計実績として抽出します。
     cumulative_lines = _slice(lines, bounds, "cumulative")
@@ -511,10 +515,11 @@ def extract_buyback_from_text(
         if extracted.source_section is None:
             extracted.source_section = "累計"
 
-    # 取得状況開示で枠の再掲のみがある場合（decision節が無いstatus型）の補完:
-    # cumulative 節の直前にある枠 (2)(3)(4) を authorized として保持します。
-    # ここでは status 節の (2)(3)(4) を period_* としつつ、同じ値が枠再掲の
-    # 可能性もあるため、枠は decision 節がある場合のみ保持します（誤読防止）。
+    # ご参考節の枠再掲（決議内容）があれば authorized として抽出します（status型）。
+    # これにより累計に対する進捗率（累計÷枠）が算出できます（実測: jig.jp／りそな型）。
+    ref_auth_lines = _slice(lines, bounds, "reference_authorization")
+    if ref_auth_lines and extracted.authorized_shares is None:
+        _parse_authorized_block(ref_auth_lines, extracted)
 
     if extracted.kind == KIND_DECISION:
         if extracted.source_section is None:

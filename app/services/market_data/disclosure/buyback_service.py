@@ -190,6 +190,8 @@ class BuybackService:
         inserted = await self.repository.insert_ignoring_duplicates([record])
         await self.session.commit()
         if inserted:
+            # バッチ集計で新規挿入と重複排除を区別するための目印です。
+            object.__setattr__(inserted[0], "_prc_newly_inserted", True)
             return inserted[0], extraction
         existing = await self.repository.find_by_event_and_version(
             int(event.id), record.extract_version
@@ -234,6 +236,12 @@ class BuybackService:
                 summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_events[int(event.id)] = extraction.error
+            # 重複排除された場合は挿入ではなくスキップとして数えます（水増し防止）。
+            # process_event は新規挿入時だけ id を持つ行を返すため、既存行再取得との
+            # 区別は「既に存在したか」を挿入前に確認して行います（下記参照）。
             if record is not None and extraction.is_success:
-                summary.records_inserted += 1
+                if getattr(record, "_prc_newly_inserted", None):
+                    summary.records_inserted += 1
+                else:
+                    summary.records_skipped_duplicate += 1
         return summary

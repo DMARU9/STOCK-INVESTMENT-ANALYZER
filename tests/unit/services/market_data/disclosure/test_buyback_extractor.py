@@ -58,6 +58,13 @@ def test_extract_status_jig() -> None:
     assert b.cumulative_shares == 964_900
     assert b.cumulative_amount_yen == 171_580_800
     assert b.cumulative_asof == date(2026, 11, 30)
+    # ご参考節の枠再掲（決議内容）から枠を取得し、進捗率が算出できること
+    assert b.authorized_shares == 1_200_000
+    assert b.authorized_amount_yen == 280_000_000
+    assert b.authorized_period_start == date(2026, 8, 26)
+    assert b.authorized_period_end == date(2026, 12, 24)
+    assert b.authorized_ratio_pct == pytest.approx(2.88)
+    assert b.progress_ratio == pytest.approx(964_900 / 1_200_000)
     assert result.missing_fields == []
 
 
@@ -80,6 +87,12 @@ def test_extract_completion_resona() -> None:
     assert b.cumulative_shares == 22_118_500
     assert b.cumulative_amount_yen == 49_999_797_300
     assert b.cumulative_asof == date(2026, 12, 14)
+    # ご参考節の枠再掲（取得する株式の総数／億円表示）を取得すること
+    assert b.authorized_shares == 30_000_000
+    assert b.authorized_amount_yen == 50_000_000_000
+    assert b.authorized_period_start == date(2026, 8, 3)
+    assert b.authorized_period_end == date(2027, 1, 31)
+    assert b.progress_ratio == pytest.approx(22_118_500 / 30_000_000)
     assert result.missing_fields == []
 
 

@@ -188,3 +188,72 @@ async def test_buyback_service_no_document_url_counts_as_error(session: AsyncSes
     assert record is None
     assert not extraction.is_success
     assert extraction.error is not None
+
+
+@pytest.mark.asyncio
+async def test_forecast_service_process_events_counts_duplicates(
+    session: AsyncSession,
+) -> None:
+    """同一イベントの二重投入は inserted=1 / skipped_duplicate=1 と数える."""
+    event = DisclosureEvent(
+        sec_code="3449",
+        disclosed_at=datetime(2026, 12, 15, 15, 35),
+        title="業績予想の修正および配当予想の修正に関するお知らせ",
+        category="forecast_revision",
+        source="yanoshin",
+        source_id="rev-svc-dup",
+        xbrl_url="https://www.release.tdnet.info/inbs/091220261215597281.zip",
+    )
+    session.add(event)
+    await session.commit()
+
+    body = FORECAST_ZIP.read_bytes()
+
+    async def fake_fetch(url: str) -> tuple[int, bytes]:
+        return 200, body
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    service = ForecastRevisionService(session, fetch_bytes=fake_fetch, sleep=fake_sleep)
+    result = await service.process_events([event, event])
+    assert result.events_processed == 2
+    assert result.records_inserted == 1
+    assert result.records_skipped_duplicate == 1
+
+
+@pytest.mark.asyncio
+async def test_buyback_service_process_events_counts_duplicates(
+    session: AsyncSession,
+) -> None:
+    """同一イベントの二重投入は inserted=1 / skipped_duplicate=1 と数える."""
+    event = DisclosureEvent(
+        sec_code="4666",
+        disclosed_at=datetime(2026, 12, 15, 15, 35),
+        title="自己株式取得に係る事項の決定に関するお知らせ",
+        category="buyback_decision",
+        source="yanoshin",
+        source_id="bb-svc-dup",
+        document_url="https://www.release.tdnet.info/inbs/140120261215597001.pdf",
+    )
+    session.add(event)
+    await session.commit()
+
+    text_body = BUYBACK_TXT.read_text(encoding="utf-8")
+
+    async def fake_fetch(url: str) -> tuple[int, bytes]:
+        return 200, b"%PDF-fake-bytes"
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    def fake_pdf_to_text(_pdf_bytes: bytes) -> str:
+        return text_body
+
+    service = BuybackService(
+        session, fetch_bytes=fake_fetch, sleep=fake_sleep, pdf_to_text=fake_pdf_to_text
+    )
+    result = await service.process_events([event, event])
+    assert result.events_processed == 2
+    assert result.records_inserted == 1
+    assert result.records_skipped_duplicate == 1
