@@ -3,6 +3,7 @@
 銘柄マスタの取得・更新を行うエンドポイント群を提供します。
 """
 
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -53,6 +54,20 @@ class ResetResponse(BaseModel):
 
     message: str
     deleted_count: int
+
+
+class UniverseAsOfResponse(BaseModel):
+    """過去時点ユニバースレスポンス.
+
+    Attributes:
+        as_of (date): 対象日
+        symbols (List[str]): as_of 時点で上場していた銘柄コード一覧
+        count (int): 件数
+    """
+
+    as_of: date
+    symbols: List[str]
+    count: int
 
 
 @router.post(
@@ -203,6 +218,41 @@ async def get_symbols_by_market(
     except Exception as e:
         raise ServiceError(
             message=f"Failed to retrieve stock symbols: {str(e)}",
+        ) from e
+
+
+@router.get(
+    "/universe/asof",
+    response_model=UniverseAsOfResponse,
+    status_code=http_status.HTTP_200_OK,
+)
+async def get_universe_asof(
+    as_of: date = Query(..., description="対象日（YYYY-MM-DD）"),
+    active_only: bool = Query(True, description="True の場合は当時上場していた銘柄のみ"),
+    service: StockMasterService = Depends(get_stock_master_service),
+) -> UniverseAsOfResponse:
+    """指定時点で上場していた銘柄コード一覧を取得します（過去時点ユニバース）.
+
+    `stock_master_history` の有効期間 [valid_from, valid_to) を参照するため、
+    現在は廃止された銘柄も、当時点で上場していた場合は含まれます。
+
+    **関連テーブル:**
+    - 読取: `stock_master_history`
+
+    Args:
+        as_of (date): 対象日
+        active_only (bool): True の場合は当時上場していた銘柄のみ
+        service (StockMasterService): 銘柄マスタサービス
+
+    Returns:
+        UniverseAsOfResponse: as_of 時点の銘柄コード一覧
+    """
+    try:
+        symbols = await service.get_stock_codes_asof(as_of, active_only=active_only)
+        return UniverseAsOfResponse(as_of=as_of, symbols=symbols, count=len(symbols))
+    except Exception as e:
+        raise ServiceError(
+            message=f"Failed to retrieve universe as of {as_of}: {str(e)}",
         ) from e
 
 

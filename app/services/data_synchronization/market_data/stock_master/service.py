@@ -4,11 +4,13 @@
 """
 
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, List, Optional, Set
 
+from app.models.market_data.stock_master import StockMasterHistory
 from app.repositories.market_data.stock_master import (
     StockCodeMappingRepository,
+    StockMasterHistoryRepository,
     StockMasterRepository,
     StockMasterUpdatesRepository,
 )
@@ -51,6 +53,7 @@ class StockMasterService:
         stock_code_mapping_repo: Optional[StockCodeMappingRepository] = None,
         stock_code_mapping_saver: Optional[StockCodeMappingSaver] = None,
         nikkei225_service: Optional[Nikkei225ComponentsService] = None,
+        stock_master_history_repo: Optional[StockMasterHistoryRepository] = None,
     ):
         """サービスを初期化します.
 
@@ -65,7 +68,10 @@ class StockMasterService:
         self.fetcher: StockMasterFetcher = fetcher or StockMasterFetcher()
         self.converter: StockMasterConverter = converter or StockMasterConverter()
         # Saver は repo を必要とするため、未指定の場合は repo を用いて生成する
-        self.saver: StockMasterSaver = saver or StockMasterSaver(repo)
+        self.saver: StockMasterSaver = saver or StockMasterSaver(
+            repo, stock_master_history_repo=stock_master_history_repo
+        )
+        self.stock_master_history_repo = stock_master_history_repo
         self.updates_repo = updates_repo
         # stock_code_mapping 対応
         self.stock_code_mapping_repo = stock_code_mapping_repo
@@ -142,6 +148,41 @@ class StockMasterService:
             )
             raise
 
+    def _get_history_repo(self) -> StockMasterHistoryRepository:
+        """履歴リポジトリを取得します（未指定時は repo のセッションで生成）."""
+        if self.stock_master_history_repo is None:
+            self.stock_master_history_repo = StockMasterHistoryRepository(self.repo.session)
+        return self.stock_master_history_repo
+
+    async def get_universe_asof(
+        self, as_of: date, *, active_only: bool = True
+    ) -> List[StockMasterHistory]:
+        """指定時点で上場していた銘柄一覧を返します（過去時点ユニバース）.
+
+        SCD Type 2 の有効期間 [valid_from, valid_to) を参照し、生存者バイアスを
+        避けて過去時点のユニバースを再現します。
+
+        Args:
+            as_of: 対象日
+            active_only: True の場合は当時上場していた銘柄のみ
+
+        Returns:
+            List[StockMasterHistory]: as_of 時点で有効だった履歴行
+        """
+        return await self._get_history_repo().list_universe_asof(
+            as_of=as_of, active_only=active_only
+        )
+
+    async def get_stock_codes_asof(self, as_of: date, *, active_only: bool = True) -> List[str]:
+        """指定時点で上場していた銘柄コード一覧を返します."""
+        return await self._get_history_repo().list_stock_codes_asof(
+            as_of=as_of, active_only=active_only
+        )
+
+    async def get_stock_asof(self, stock_code: str, as_of: date) -> Optional[StockMasterHistory]:
+        """指定時点で有効だった銘柄の属性を返します（該当なしは None）."""
+        return await self._get_history_repo().get_asof(stock_code, as_of=as_of)
+
     async def fetch_and_save(
         self, limit: Optional[int] = None, batch_size: int = 500
     ) -> dict[str, Any]:
@@ -160,12 +201,11 @@ class StockMasterService:
         record_id = None
         try:
             # 差分計算のために現在の既存シンボルを取得する
+            # （差分サマリの removed_stocks は廃止として検知された件数として記録します。
+            #   サマリ記録がない場合は差分計算自体が不要なため、リポジトリ呼び出しを行いません）
             existing_symbols: Set[str] = set()
             if self.updates_repo:
-                try:
-                    existing_symbols = set(await self.repo.get_all_active_symbols())
-                except Exception:
-                    existing_symbols = set()
+                existing_symbols = set(await self.repo.get_all_active_symbols())
 
             # updates_repo がある場合、実行中のサマリレコードを作成する
             if self.updates_repo:
@@ -218,13 +258,16 @@ class StockMasterService:
             total = len(new_symbols)
             added = len(new_set - existing_symbols)
             updated = len(new_set & existing_symbols)
-            removed = len(existing_symbols - new_set)
+            # 部分取得時は未観測銘柄を廃止として数えないため 0 とします
+            removed = 0 if limit is not None else len(existing_symbols - new_set)
 
             ##########################################################
             # 保存: Saver に委譲（マスターテーブル作成 + FK変換 + 永続化）
             ##########################################################
             save_start = time.perf_counter()
-            total_processed = await self.saver.save_with_masters(data_dict)
+            total_processed = await self.saver.save_with_masters(
+                data_dict, is_partial_snapshot=limit is not None
+            )
             save_end = time.perf_counter()
             save_time = save_end - save_start
 
