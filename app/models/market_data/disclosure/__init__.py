@@ -45,6 +45,14 @@ from .forecast_revision import (
     FORECAST_REVISION_EXTRACT_VERSION,
     ForecastRevision,
 )
+from .large_shareholding_event import (
+    ALL_REPORT_KINDS,
+    LARGE_SHAREHOLDING_EXTRACT_VERSION,
+    REPORT_KIND_CHANGE,
+    REPORT_KIND_CORRECTION,
+    REPORT_KIND_INITIAL,
+    LargeShareholdingEvent,
+)
 
 __all__ = [
     "ALL_ACCOUNTING_STANDARDS",
@@ -82,4 +90,10 @@ __all__ = [
     "KIND_STATUS",
     "BuybackDisclosure",
     "ForecastRevision",
+    "ALL_REPORT_KINDS",
+    "LARGE_SHAREHOLDING_EXTRACT_VERSION",
+    "REPORT_KIND_CHANGE",
+    "REPORT_KIND_CORRECTION",
+    "REPORT_KIND_INITIAL",
+    "LargeShareholdingEvent",
 ]

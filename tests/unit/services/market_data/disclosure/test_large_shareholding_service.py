@@ -1,0 +1,206 @@
+"""LargeShareholdingService の単体テスト（実APIは呼ばない）."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.models.core.base import Base
+from app.models.market_data.disclosure import LargeShareholdingEvent
+from app.services.market_data.disclosure.large_shareholding_service import (
+    LargeShareholdingService,
+    is_large_shareholding_doc,
+    parse_submit_datetime,
+)
+
+FIXTURE_DIR = Path(__file__).resolve().parents[4] / "fixtures" / "large_shareholding_xbrl"
+
+
+@pytest_asyncio.fixture
+async def session():
+    """インメモリ SQLite の非同期セッションを返します."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with maker() as sess:
+        yield sess
+    await engine.dispose()
+
+
+def _zip(name: str) -> bytes:
+    return (FIXTURE_DIR / name).read_bytes()
+
+
+def _doc(doc_id: str, doc_type: str = "350", **extra) -> dict:
+    base = {
+        "docID": doc_id,
+        "docTypeCode": doc_type,
+        "filerName": "アクティビストファンド株式会社",
+        "submitDateTime": "2026-12-15 09:30",
+        "docDescription": "大量保有報告書",
+        "secCode": "3665",
+        "issuerEdinetCode": "E00001",
+        "formCode": "010000",
+        "ordinanceCode": "060",
+        "parentDocID": None,
+        "withdrawalStatus": "0",
+        "xbrlFlag": "1",
+    }
+    base.update(extra)
+    return base
+
+
+def test_is_large_shareholding_doc() -> None:
+    """350/360 のみ対象、他コードは対象外."""
+    assert is_large_shareholding_doc(_doc("S1", "350")) is True
+    assert is_large_shareholding_doc(_doc("S1", "360")) is True
+    assert is_large_shareholding_doc(_doc("S1", "120")) is False
+    assert is_large_shareholding_doc({}) is False
+
+
+def test_parse_submit_datetime() -> None:
+    """submitDateTime の形式（分単位・秒付き・欠損）を解釈する."""
+    assert parse_submit_datetime("2026-12-15 09:30") == datetime(2026, 12, 15, 9, 30)
+    assert parse_submit_datetime("2026-12-15 09:30:45") == datetime(2026, 12, 15, 9, 30, 45)
+    assert parse_submit_datetime(None) is None
+    assert parse_submit_datetime("") is None
+    assert parse_submit_datetime("not-a-date") is None
+
+
+@pytest.mark.asyncio
+async def test_service_process_document_inserts(session: AsyncSession) -> None:
+    """注入フェッチで ZIP を渡し、大量保有報告が DB に追記される."""
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    records, extraction = await service.process_document(_doc("S100001AAA"))
+    assert extraction.is_success
+    assert len(records) == 1
+    row = records[0]
+    assert row.doc_id == "S100001AAA"
+    assert row.sec_code == "3665"
+    assert row.submitted_at == datetime(2026, 12, 15, 9, 30)
+    assert row.filer_name == "アクティビストファンド株式会社"
+    assert row.holding_ratio == pytest.approx(0.067)
+    assert row.report_kind == "initial"
+    assert row.is_new is True
+    assert row.extract_version == "2"
+    assert row.source_document_url is not None
+
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_service_process_twice_is_idempotent(session: AsyncSession) -> None:
+    """同一書類の2回目は重複として排除され、行が増えない."""
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    await service.process_document(_doc("S100001BBB"))
+    await service.process_document(_doc("S100001BBB"))
+
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_service_correction_appends(session: AsyncSession) -> None:
+    """訂正版（360）は親参照付きで新行として追加される（上書きしない）."""
+    bodies = {
+        "S100002AAA": _zip("initial_new.zip"),
+        "S100002BBB": _zip("correction.zip"),
+    }
+
+    async def _fetch(doc_id: str) -> bytes:
+        return bodies[doc_id]
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    await service.process_document(_doc("S100002AAA", "350"))
+    corr_doc = _doc(
+        "S100002BBB",
+        "360",
+        submitDateTime="2026-12-16 09:30",
+        docDescription="訂正大量保有報告書",
+        parentDocID="S100002AAA",
+    )
+    records, extraction = await service.process_document(corr_doc)
+    assert extraction.is_success
+    assert len(records) == 1
+    assert records[0].report_kind == "correction"
+    assert records[0].parent_doc_id == "S100002AAA"
+
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 2
+
+
+@pytest.mark.asyncio
+async def test_process_documents_skips_withdrawn(session: AsyncSession) -> None:
+    """取下げ済み書類は処理せず集計される. 対象外コードもスキップされる."""
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    docs = [
+        _doc("S100003AAA", "350", withdrawalStatus="取下げ"),  # 取下げ済み（仕様書の実値）
+        _doc("S100003BBB", "120"),  # 対象外コード（有価証券報告書）
+        _doc("S100003CCC", "350"),  # 対象
+    ]
+    result = await service.process_documents(docs)
+    assert result.documents_skipped_withdrawn == 1
+    assert result.documents_processed == 1
+    assert result.records_inserted == 1
+
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_process_documents_counts_missing(session: AsyncSession) -> None:
+    """欠損のある書類は missing として集計され、黙って落とされない."""
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("missing_purpose.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    result = await service.process_documents([_doc("S100004AAA")])
+    assert result.records_inserted == 1
+    assert "S100004AAA" in result.missing_by_doc
+    assert result.missing_total_count >= 4
+
+
+@pytest.mark.asyncio
+async def test_fetch_and_process_date_filters(session: AsyncSession) -> None:
+    """一覧から 350/360 のみ拾い、ZIP は注入フェッチで取得する."""
+    listed = [
+        _doc("S100005AAA", "350"),
+        _doc("S100005BBB", "120"),
+        _doc("S100005CCC", "360", parentDocID="S100005AAA"),
+        _doc("S100005DDD", "350", withdrawalStatus="取下げ"),
+    ]
+
+    class _FakeClient:
+        async def search_documents(self, target_date, doc_type=2):
+            return listed
+
+    async def _fetch(doc_id: str) -> bytes:
+        if doc_id == "S100005CCC":
+            return _zip("correction.zip")
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    from datetime import date as _date
+
+    result = await service.fetch_and_process_date(_date(2026, 12, 15), api_client=_FakeClient())
+    assert result.records_inserted == 2
+    assert result.documents_processed == 2
+
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 2
