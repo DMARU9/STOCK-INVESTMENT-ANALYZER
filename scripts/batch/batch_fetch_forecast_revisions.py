@@ -25,7 +25,6 @@ TDnet の ``url_xbrl`` から直接取得し、修正前後・配当修正・修
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 from typing import Optional
 
@@ -42,7 +41,7 @@ from app.services.market_data.disclosure.forecast_revision_service import (
     ForecastRevisionService,
 )
 from app.utils.config import get_settings
-from app.utils.database import get_engine
+from app.utils.database import get_engine, run_batch
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -178,7 +177,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     """エントリポイント."""
     logging.basicConfig(level=logging.INFO)
     args = _parse_args(argv)
-    return asyncio.run(_run(args))
+    return run_batch(lambda: _run(args))
 
 
 if __name__ == "__main__":

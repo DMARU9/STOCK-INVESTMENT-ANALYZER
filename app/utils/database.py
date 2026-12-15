@@ -11,9 +11,10 @@ FastAPI の ``Depends`` パターンで使用することを想定していま�
             サービス層または API 層で管理してください。
 """
 
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable
 from functools import lru_cache
-from typing import Any
+from typing import Any, Callable, TypeVar
 from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import (
@@ -275,6 +276,48 @@ async def close_db() -> None:
         get_engine.cache_clear()
     except AttributeError:
         pass
+
+
+T = TypeVar("T")
+
+
+def run_batch(coro_factory: Callable[[], Awaitable[T]]) -> T:
+    """ワンショットバッチを実行し、完了後にエンジンを破棄して確実に終了させる.
+
+    ``get_engine()`` のエンジンは ``lru_cache`` のシングルトンであり、
+    破棄しないままプロセスを終わらせようとすると、aiosqlite のワーカースレッドが
+    非デーモンで残り、``asyncio.run()`` の後もプロセスが終了しなくなります
+    （実測: 処理完了後約7分終了せず SIGTERM で停止した事例あり）。
+
+    本ヘルパーはコルーチンを実行し、正常終了・例外のいずれでも
+    ``close_db()`` でエンジンと接続プールを破棄してから呼び出し元へ戻ります。
+    例外は破棄処理の成否にかかわらずそのまま再送出されます。
+
+    Args:
+        coro_factory: 実行対象のコルーチンを作るファクトリ（``lambda: _run(args)`` 形式）.
+            コルーチンオブジェクトそのものは受け取りません（未実行のまま破棄されると
+            警告になるためです）.
+
+    Returns:
+        コルーチンの戻り値（バッチの終了コードなど）.
+
+    Raises:
+        Exception: コルーチン内の例外をそのまま再送出します.
+    """
+    result: dict[str, Any] = {}
+
+    async def _runner() -> None:
+        try:
+            result["value"] = await coro_factory()
+        finally:
+            try:
+                await close_db()
+            except Exception:  # noqa: BLE001  破棄失敗で本来の成否を隠さない
+                logger.exception("Failed to dispose DB engine cleanly on batch exit")
+
+    asyncio.run(_runner())
+    # コルーチンが例外を送出した場合、ここには到達せず例外がそのまま伝播します。
+    return result["value"]
 
 
 async def flush_return(session: AsyncSession, return_value: Any) -> Any:
