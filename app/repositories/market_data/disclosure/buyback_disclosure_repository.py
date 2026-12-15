@@ -151,3 +151,36 @@ class BuybackDisclosureRepository(BaseRepository[BuybackDisclosure]):
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def list_asof(
+        self,
+        sec_code: str,
+        *,
+        as_of: datetime,
+        kind: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[BuybackDisclosure]:
+        """指定時点で公表済みの自己株式開示を返します（as-of クエリ）.
+
+        disclosed_at <= as_of の条件で、sec_code が一致する行を開示日時の
+        降順で返します。訂正公表前の時点では旧値のみが返り、訂正公表後は
+        訂正行も含まれます（最新1件は get_asof で取得）。
+
+        Args:
+            sec_code: 証券コード（4桁）
+            as_of: 基準日時（この時点までに開示されたもの）
+            kind: 指定時は開示の種類（decision / status 等）で絞り込みます
+            limit: 最大取得件数
+
+        Returns:
+            as_of 時点で公表済みの自己株式開示一覧（新しい順）
+        """
+        stmt = select(BuybackDisclosure).where(
+            BuybackDisclosure.sec_code == sec_code,
+            BuybackDisclosure.disclosed_at <= as_of,
+        )
+        if kind is not None:
+            stmt = stmt.where(BuybackDisclosure.kind == kind)
+        stmt = stmt.order_by(BuybackDisclosure.disclosed_at.desc()).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
