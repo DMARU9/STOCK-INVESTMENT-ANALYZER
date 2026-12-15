@@ -22,6 +22,7 @@ from .stock_master import (
     Sector33Master,
     StockCodeMapping,
     StockMaster,
+    StockMasterHistory,
     StockMasterUpdates,
 )
 from .stock_price import Stocks1d, Stocks1h
@@ -45,6 +46,7 @@ __all__ = [
     "Sector33Master",
     "StockCodeMapping",
     "StockMaster",
+    "StockMasterHistory",
     "StockMasterUpdates",
     "Stocks1d",
     "Stocks1h",

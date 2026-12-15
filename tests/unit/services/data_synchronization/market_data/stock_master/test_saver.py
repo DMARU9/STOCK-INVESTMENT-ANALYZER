@@ -65,9 +65,9 @@ async def test_save_with_masters_returns_zero_for_empty_stocks():
     # Execute
     result = await saver.save_with_masters(data_dict)
 
-    # Assert: 0 を返す
+    # Assert: 0 を返す（既存データを削除しない仕様のため delete_all は呼ばない）
     assert result == 0
-    mock_stock_repo.delete_all.assert_awaited()
+    mock_stock_repo.delete_all.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -139,9 +139,9 @@ async def test_save_with_masters_converts_fk_references_correctly():
     # Execute
     result = await saver.save_with_masters(data_dict)
 
-    # Assert
+    # Assert（既存データを削除せず差分更新する仕様）
     assert result == 1
-    mock_stock_repo.delete_all.assert_awaited_once()
+    mock_stock_repo.delete_all.assert_not_awaited()
     mock_stock_repo.bulk_upsert.assert_awaited_once()
 
     # Check the bulk_upsert call
@@ -226,7 +226,7 @@ async def test_save_with_masters_handles_exception_and_rollback():
     mock_session = AsyncMock()
     mock_session.rollback = AsyncMock()
     mock_stock_repo.session = mock_session
-    mock_stock_repo.delete_all = AsyncMock(side_effect=RuntimeError("DB Error"))
+    mock_stock_repo.bulk_upsert = AsyncMock(side_effect=RuntimeError("DB Error"))
 
     # Create saver
     saver = StockMasterSaver(stock_master_repo=mock_stock_repo, batch_size=10)
@@ -252,12 +252,23 @@ async def test_save_with_masters_handles_exception_and_rollback():
     saver.scale_repo = AsyncMock()
     saver.scale_repo.get_or_create = AsyncMock(return_value=(mock_scale, True))
 
+    stock = StockMasterNormalized(
+        stock_code="1301",
+        stock_name="極洋",
+        market_category="Prime",
+        sector_code_33="08",
+        sector_code_17="1",
+        scale_code="L",
+        data_date="20251209",
+        is_active=1,
+    )
+
     data_dict = {
         "market_categories": {"Prime": "プライム市場"},
         "sector_33": {"08": "水産・農林業"},
         "sector_17": {"1": "水産物・農産物"},
         "scale": {"L": "Large"},
-        "stocks": [],
+        "stocks": [stock],
     }
 
     # Execute: 例外が発生する想定

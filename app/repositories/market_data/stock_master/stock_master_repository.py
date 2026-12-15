@@ -152,9 +152,12 @@ class StockMasterRepository(BaseRepository[StockMaster]):
         if not market_master:
             return []
 
-        # Step 2: FK で StockMaster を検索
+        # Step 2: FK で StockMaster を検索（廃止銘柄は除外し現行のみ返します）
         result = await self.session.execute(
-            select(self.model).where(self.model.market_category_id == market_master.id)
+            select(self.model).where(
+                self.model.market_category_id == market_master.id,
+                self.model.is_active == IS_ACTIVE,
+            )
         )
         return list(result.scalars().all())
 
@@ -178,11 +181,13 @@ class StockMasterRepository(BaseRepository[StockMaster]):
         escaped = _escape_like(query)
         like_expr = f"%{escaped}%"
 
+        # 検索は現行銘柄のみを対象とします（廃止銘柄は履歴から参照します）
         stmt = select(self.model).where(
+            self.model.is_active == IS_ACTIVE,
             or_(
                 self.model.stock_code.ilike(like_expr, escape="\\"),
                 self.model.stock_name.ilike(like_expr, escape="\\"),
-            )
+            ),
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
@@ -198,7 +203,9 @@ class StockMasterRepository(BaseRepository[StockMaster]):
             List[StockMaster]: 全レコード（マスターデータ eager load 済み）
         """
         result = await self.session.execute(
-            select(self.model).options(
+            select(self.model)
+            .where(self.model.is_active == IS_ACTIVE)
+            .options(
                 joinedload(self.model.market_category),
                 joinedload(self.model.sector_33),
                 joinedload(self.model.sector_17),

@@ -143,8 +143,8 @@ async def test_complete_jpx_fetch_to_upsert_flow():
     # Assert: 2 stocks were saved
     assert result == 2
 
-    # Assert: delete_all was called
-    mock_stock_repo.delete_all.assert_awaited_once()
+    # Assert: 既存データを削除せず差分更新する仕様のため delete_all は呼ばない
+    mock_stock_repo.delete_all.assert_not_awaited()
 
     # Assert: get_or_create was called for each master
     mock_market_repo.get_or_create.assert_awaited()
@@ -252,8 +252,8 @@ async def test_data_consistency_after_normalization():
     # Execute
     result = await saver.save_with_masters(data_dict)
 
-    # Verify
-    assert result == 1
+    # Verify（戻り値は観測された銘柄数。重複コードの重複排除は upsert 側が行います）
+    assert result == 2
 
     call_args = mock_stock_repo.bulk_upsert.call_args
     records = call_args[0][0]
