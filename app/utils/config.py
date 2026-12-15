@@ -233,6 +233,17 @@ class Settings(BaseSettings):
         0.5, description="Minimum interval between JPX archive fetches in seconds"
     )
 
+    # 業績予想修正 XBRL 設定（TDnet url_xbrl 直接取得。JPXアーカイブには存在しない）
+    # 取得間隔の最小値（秒）。設計どおり最低 0.5 秒。
+    FORECAST_REVISION_MIN_INTERVAL_SECONDS: float = Field(
+        0.5, description="Minimum interval between forecast revision XBRL fetches in seconds"
+    )
+
+    # 自己株式開示 PDF 設定（XBRLなし。document_url の PDF を取得します）
+    BUYBACK_MIN_INTERVAL_SECONDS: float = Field(
+        0.5, description="Minimum interval between buyback PDF fetches in seconds"
+    )
+
     # バッチ処理設定
     batch: BatchProcessingSettings = Field(default_factory=BatchProcessingSettings)
 
