@@ -20,7 +20,11 @@ from typing import Awaitable, Callable, Optional
 import aiohttp
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.market_data.disclosure import DisclosureEvent, ForecastRevision
+from app.models.market_data.disclosure import (
+    FORECAST_REVISION_EXTRACT_VERSION,
+    DisclosureEvent,
+    ForecastRevision,
+)
 from app.repositories.market_data.disclosure.forecast_revision_repository import (
     ForecastRevisionRepository,
 )
@@ -31,6 +35,9 @@ from app.services.market_data.disclosure.forecast_revision_extractor import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 現在の抽出バージョン（重複判定に使います。モデル定数と同一です）.
+_CURRENT_EXTRACT_VERSION = FORECAST_REVISION_EXTRACT_VERSION
 
 # 最低取得間隔（秒）。JPX 取得サービスと同じ 0.5 秒を下限とします。
 MIN_INTERVAL_SECONDS = 0.5
@@ -155,6 +162,14 @@ class ForecastRevisionService:
             raise RuntimeError(f"TDnet XBRL too large: {len(body)} bytes url={url}")
         return body
 
+    def _extract_version(self) -> str:
+        """現在の抽出バージョンを返します（重複判定用）.
+
+        モデルの定数（FORECAST_REVISION_EXTRACT_VERSION / BUYBACK_EXTRACT_VERSION）を
+        直接参照します。extracted_to_*_kwargs の既定値と同じ版です。
+        """
+        return _CURRENT_EXTRACT_VERSION
+
     async def process_event(
         self, event: DisclosureEvent
     ) -> tuple[Optional[ForecastRevision], RevisionExtractionResult]:
@@ -196,8 +211,6 @@ class ForecastRevisionService:
         inserted = await self.repository.insert_ignoring_duplicates([record])
         await self.session.commit()
         if inserted:
-            # バッチ集計で新規挿入と重複排除を区別するための目印です。
-            object.__setattr__(inserted[0], "_prc_newly_inserted", True)
             return inserted[0], extraction
         existing = await self.repository.find_by_event_and_version(
             int(event.id), record.extract_version
@@ -222,6 +235,11 @@ class ForecastRevisionService:
             if event.id is None:  # pragma: no cover - 保存済み前提
                 summary.failed_events[-1] = "Unsaved disclosure event"
                 continue
+            # 重複判定は identity map の目印に頼らず、処理前にDBへ直接問い合わせます
+            # （同一セッション内の再投入でも確実に区別できます）。
+            already_existed = await self.repository.exists_for_event_and_version(
+                int(event.id), self._extract_version()
+            )
             try:
                 record, extraction = await self.process_event(event)
             except ForecastRevisionRateLimitError:
@@ -244,12 +262,10 @@ class ForecastRevisionService:
                 summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_events[int(event.id)] = extraction.error
-            # 重複排除された場合は挿入ではなくスキップとして数えます（水増し防止）。
-            # process_event は新規挿入時だけ id を持つ行を返すため、既存行再取得との
-            # 区別は「既に存在したか」を挿入前に確認して行います（下記参照）。
+            # 処理前に既存行があった場合は重複排除として数えます（水増し防止）。
             if record is not None and extraction.is_success:
-                if getattr(record, "_prc_newly_inserted", None):
-                    summary.records_inserted += 1
-                else:
+                if already_existed:
                     summary.records_skipped_duplicate += 1
+                else:
+                    summary.records_inserted += 1
         return summary
