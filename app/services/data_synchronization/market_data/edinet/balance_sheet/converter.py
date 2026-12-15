@@ -48,6 +48,11 @@ class EdinetBalanceSheetConverter(EdinetBaseConverter[EdinetBalanceSheetCreate])
             "shareholders_equity": self.to_decimal(data.get("shareholders_equity")),
             "bps": self.to_decimal(data.get("bps")),
             "equity_ratio": self.to_decimal(data.get("equity_ratio")),
+            "shares_outstanding": (
+                int(data["shares_outstanding"])
+                if data.get("shares_outstanding") is not None
+                else None
+            ),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
             "is_consolidated": data.get("is_consolidated"),
@@ -79,6 +84,7 @@ class EdinetBalanceSheetConverter(EdinetBaseConverter[EdinetBalanceSheetCreate])
             "shareholders_equity": getattr(model, "shareholders_equity", None),
             "bps": getattr(model, "bps", None),
             "equity_ratio": getattr(model, "equity_ratio", None),
+            "shares_outstanding": getattr(model, "shares_outstanding", None),
             "candidate_contexts": model.candidate_contexts,
             "candidate_keys": model.candidate_keys,
             "is_consolidated": model.is_consolidated,

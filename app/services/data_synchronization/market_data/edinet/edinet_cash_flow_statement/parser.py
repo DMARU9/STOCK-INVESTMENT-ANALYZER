@@ -69,7 +69,20 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
             "jppfs_cor:NetCashProvidedByUsedInOperatingActivities",
             # IFRS（営業活動によるキャッシュ・フロー）
             "jpigp_cor:NetCashProvidedByUsedInOperatingActivitiesIFRS",
-        ]
+        ],
+        # 投資活動によるキャッシュ・フロー（PR13）。
+        # 日本基準の標準要素は InvestmentActivities 形式（2018-03-31 以降の
+        # タクソノミで確認）。旧形式 InvestingActivities も保険として後段に置く。
+        "investing_cf": [
+            "jppfs_cor:NetCashProvidedByUsedInInvestmentActivities",
+            "jppfs_cor:NetCashProvidedByUsedInInvestingActivities",
+            # IFRS（投資活動によるキャッシュ・フロー）
+            "jpigp_cor:NetCashProvidedByUsedInInvestingActivitiesIFRS",
+            # 概要表（日本基準）
+            "jpcrp_cor:NetCashProvidedByUsedInInvestingActivitiesSummaryOfBusinessResults",
+            # 概要表（IFRS）
+            "jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults",
+        ],
     }
 
     def parse_root(self, root: etree._Element, parsed_xbrl: Any) -> Dict[str, Any]:
@@ -103,6 +116,9 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
         operating_cf = self.extract_numeric_from_xbrl(
             parsed_xbrl, self.XBRL_TAGS["operating_cf"], contexts
         )
+        investing_cf = self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS["investing_cf"], contexts
+        )
         period_end = self.get_period_end_date(root, contexts)
         consolidation = self.determine_consolidation(root, contexts)
 
@@ -125,6 +141,7 @@ class EdinetCashFlowStatementParser(BaseParser, XMLParserMixin):
 
         return {
             "operating_cf": operating_cf,
+            "investing_cf": investing_cf,
             "period_end": period_end,
             "period_end_date": period_end_date,
             "is_consolidated": consolidation,

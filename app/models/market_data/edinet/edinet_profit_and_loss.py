@@ -36,6 +36,7 @@ class EdinetProfitAndLoss(SerialPKMixin, TimestampMixin, Base):
     net_sales: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
     operating_income: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
     eps: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
+    net_income: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
 
     # 連結フラグ
     is_consolidated: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)

@@ -75,6 +75,13 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
             "jppfs_cor:EquityToAssetRatio",
             "jpcrp_cor:EquityToAssetRatioSummaryOfBusinessResults",
         ],
+        # 発行済株式数（期末）（PR13）。概要表要素を優先し、無い場合は
+        # 財務諸表の TotalNumberOfIssuedShares にフォールバックする。
+        # 「発行日現在」の株式数は対象外（混同回避のため含めない）。
+        "shares_outstanding": [
+            "jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults",
+            "jppfs_cor:TotalNumberOfIssuedShares",
+        ],
     }
 
     def parse_root(self, root: etree._Element, parsed_xbrl: Any) -> Dict[str, Any]:
@@ -140,6 +147,7 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
         shareholders_equity = self.extract_shareholders_equity(parsed_xbrl, root, contexts)
         bps = self.extract_bps(parsed_xbrl, root, contexts)
         equity_ratio = self.extract_equity_ratio(parsed_xbrl, root, contexts)
+        shares_outstanding = self.extract_shares_outstanding(parsed_xbrl, root, contexts)
         consolidation = self.determine_consolidation(root, contexts)
         period_end = self.get_period_end_date(root, contexts)
 
@@ -167,6 +175,9 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
             "shareholders_equity": shareholders_equity,
             "bps": bps,
             "equity_ratio": equity_ratio,
+            "shares_outstanding": (
+                int(shares_outstanding) if shares_outstanding is not None else None
+            ),
             "period_end": period_end,
             "period_end_date": period_end_date,
             "is_consolidated": consolidation,
@@ -203,6 +214,14 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
     ) -> Optional[float]:
         """BPS（1株当たり純資産）を抽出して返す。見つからなければ None を返す."""
         return self.extract_numeric_from_xbrl(parsed_xbrl, self.XBRL_TAGS.get("bps", []), contexts)
+
+    def extract_shares_outstanding(
+        self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
+    ) -> Optional[float]:
+        """発行済株式数（期末）（Shares Outstanding）を抽出して返す。見つからなければ None を返す."""
+        return self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS.get("shares_outstanding", []), contexts
+        )
 
     def extract_equity_ratio(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]

@@ -24,6 +24,7 @@ class EdinetCashFlowStatementConverter(EdinetBaseConverter[EdinetCashFlowStateme
         return {
             "report_type": data.get("report_type", "annual"),
             "operating_cf": self.to_decimal(data.get("operating_cf")),
+            "investing_cf": self.to_decimal(data.get("investing_cf")),
             "candidate_contexts": data.get("candidate_contexts"),
             "candidate_keys": data.get("candidate_keys"),
             "is_consolidated": data.get("is_consolidated"),

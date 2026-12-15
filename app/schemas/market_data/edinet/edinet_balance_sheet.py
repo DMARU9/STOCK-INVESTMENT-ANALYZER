@@ -31,6 +31,7 @@ class EdinetBalanceSheetBase(BaseModel):
     shareholders_equity: Optional[Decimal] = Field(None, description="株主資本")
     bps: Optional[Decimal] = Field(None, description="1株当たり純資産（円）")
     equity_ratio: Optional[Decimal] = Field(None, description="自己資本比率")
+    shares_outstanding: Optional[int] = Field(None, description="発行済株式数（期末、株）")
 
     candidate_contexts: Optional[str] = Field(
         None, description="解析で使用された context", max_length=50
@@ -46,7 +47,12 @@ class EdinetBalanceSheetBase(BaseModel):
         return v.strip()
 
     @field_validator(
-        "total_assets", "net_assets", "shareholders_equity", "bps", "equity_ratio", mode="before"
+        "total_assets",
+        "net_assets",
+        "shareholders_equity",
+        "bps",
+        "equity_ratio",
+        mode="before",
     )
     @classmethod
     def _to_decimal(cls, v: Any) -> Optional[Decimal]:
@@ -57,6 +63,21 @@ class EdinetBalanceSheetBase(BaseModel):
         try:
             return Decimal(str(v))
         except Exception as exc:  # pragma: no cover - validation error path
+            raise ValueError(
+                "数値フィールドは数値または Decimal に変換可能である必要があります"
+            ) from exc
+
+    @field_validator("shares_outstanding", mode="before")
+    @classmethod
+    def _to_int(cls, v: Any) -> Optional[int]:
+        """発行済株式数を int に変換する。"""
+        if v is None:
+            return None
+        if isinstance(v, int):
+            return v
+        try:
+            return int(float(str(v).replace(",", "")))
+        except (TypeError, ValueError) as exc:  # pragma: no cover - validation error path
             raise ValueError(
                 "数値フィールドは数値または Decimal に変換可能である必要があります"
             ) from exc
@@ -82,6 +103,7 @@ class EdinetBalanceSheetLatest(BaseModel):
     shareholders_equity: Optional[Decimal] = Field(None, description="株主資本")
     bps: Optional[Decimal] = Field(None, description="1株当たり純資産（円）")
     equity_ratio: Optional[Decimal] = Field(None, description="自己資本比率")
+    shares_outstanding: Optional[int] = Field(None, description="発行済株式数（期末、株）")
 
 
 __all__ = [

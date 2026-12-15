@@ -29,6 +29,7 @@ class EdinetProfitAndLossBase(BaseModel):
     net_sales: Optional[Decimal] = Field(None, description="売上高")
     operating_income: Optional[Decimal] = Field(None, description="営業利益")
     eps: Optional[Decimal] = Field(None, description="1株当たり当期純利益（円）")
+    net_income: Optional[Decimal] = Field(None, description="純利益（親会社帰属を優先）")
 
     candidate_contexts: Optional[str] = Field(
         None, description="解析で使用された context", max_length=50
@@ -43,7 +44,7 @@ class EdinetProfitAndLossBase(BaseModel):
             return None
         return v.strip()
 
-    @field_validator("net_sales", "operating_income", "eps", mode="before")
+    @field_validator("net_sales", "operating_income", "eps", "net_income", mode="before")
     @classmethod
     def _to_decimal(cls, v):
         if v is None:
@@ -76,6 +77,7 @@ class EdinetProfitAndLossLatest(BaseModel):
     net_sales: Optional[Decimal] = Field(None, description="売上高")
     operating_income: Optional[Decimal] = Field(None, description="営業利益")
     eps: Optional[Decimal] = Field(None, description="1株当たり当期純利益（円）")
+    net_income: Optional[Decimal] = Field(None, description="純利益（親会社帰属を優先）")
 
 
 __all__ = [

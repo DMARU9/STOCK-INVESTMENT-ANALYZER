@@ -9,7 +9,16 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, Numeric, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.core.base import Base, SerialPKMixin, TimestampMixin
@@ -38,6 +47,7 @@ class EdinetBalanceSheet(SerialPKMixin, TimestampMixin, Base):
     shareholders_equity: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
     bps: Mapped[Optional[float]] = mapped_column(Numeric(20, 2), nullable=True)
     equity_ratio: Mapped[Optional[float]] = mapped_column(Numeric(20, 6), nullable=True)
+    shares_outstanding: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 
     # 連結フラグ
     is_consolidated: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)

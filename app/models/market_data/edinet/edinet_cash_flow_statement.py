@@ -38,6 +38,9 @@ class EdinetCashFlowStatement(SerialPKMixin, TimestampMixin, Base):
     operating_cf: Mapped[Optional[float]] = mapped_column(
         Numeric(20, 2), nullable=True, comment="営業キャッシュフロー（百万円）"
     )
+    investing_cf: Mapped[Optional[float]] = mapped_column(
+        Numeric(20, 2), nullable=True, comment="投資キャッシュフロー（百万円）"
+    )
 
     # 連結フラグ
     is_consolidated: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
