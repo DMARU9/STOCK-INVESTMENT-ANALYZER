@@ -1,0 +1,239 @@
+"""自己株式開示 PDF の取得・抽出・蓄積サービス.
+
+自己株式開示には XBRL が存在しないため、開示イベントの
+``document_url``（PDF）を取得し、``pdftotext -layout`` でテキスト化して
+抽出します（2026-12-15 実測）。
+
+- 抽出できない開示・項目は欠損として集計し、黙って落としません。
+- 訂正開示は新しい disclosure_event 行として追加され、開示レコードも
+  新規行として追加されます（旧行は上書きしません）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Optional
+
+import aiohttp
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.market_data.disclosure import BuybackDisclosure, DisclosureEvent
+from app.repositories.market_data.disclosure.buyback_disclosure_repository import (
+    BuybackDisclosureRepository,
+)
+from app.services.market_data.disclosure.buyback_extractor import (
+    BuybackExtractionResult,
+    PdfToTextFunc,
+    extract_buyback_from_pdf,
+    extracted_to_buyback_kwargs,
+    pdf_to_text_default,
+)
+from app.services.market_data.disclosure.forecast_revision_service import unwrap_tdnet_url
+
+logger = logging.getLogger(__name__)
+
+# 最低取得間隔（秒）。
+MIN_INTERVAL_SECONDS = 0.5
+DEFAULT_TIMEOUT_SECONDS = 60
+DEFAULT_MAX_BYTES = 60 * 1024 * 1024
+
+FetchBytes = Callable[[str], Awaitable[tuple[int, bytes]]]
+SleepFunc = Callable[[float], Awaitable[None]]
+
+
+class BuybackRateLimitError(RuntimeError):
+    """403/429 によるレート制限（バックオフ停止対象）."""
+
+
+async def _default_fetch_bytes(url: str) -> tuple[int, bytes]:
+    """既定の取得実装（aiohttp）.
+
+    Returns:
+        (HTTPステータス, レスポンスバイト列)
+    """
+    timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT_SECONDS)
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; STOCK-INVESTMENT-ANALYZER/0.1)"}
+    async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+        async with session.get(url) as response:
+            body = await response.read()
+            return response.status, body
+
+
+@dataclass
+class BuybackBatchResult:
+    """自己株式開示一括処理の集計結果（欠損を数えます）."""
+
+    events_processed: int = 0
+    records_inserted: int = 0
+    records_skipped_duplicate: int = 0
+    missing_by_event: dict[int, list[str]] = field(default_factory=dict)
+    failed_events: dict[int, str] = field(default_factory=dict)
+    stopped_early: bool = False
+
+    @property
+    def missing_total_count(self) -> int:
+        """欠損項目の総数（イベント×項目）。"""
+        return sum(len(v) for v in self.missing_by_event.values())
+
+    @property
+    def error_count(self) -> int:
+        """抽出失敗したイベント件数。"""
+        return len(self.failed_events)
+
+
+class BuybackService:
+    """自己株式開示 PDF の取得・抽出・保存サービス."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        min_interval_seconds: float = MIN_INTERVAL_SECONDS,
+        max_bytes: int = DEFAULT_MAX_BYTES,
+        fetch_bytes: Optional[FetchBytes] = None,
+        sleep: Optional[SleepFunc] = None,
+        pdf_to_text: Optional[PdfToTextFunc] = None,
+    ):
+        """セッションを受け取り初期化します.
+
+        Args:
+            session: DBセッション
+            min_interval_seconds: 取得間隔の下限（秒）。0.5未満にはしません。
+            max_bytes: 受け付け上限バイト数（超過時は取得失敗として扱います）
+            fetch_bytes: テスト注入用フェッチ関数（既定は aiohttp）
+            sleep: テスト注入用 sleep（既定は asyncio.sleep）
+            pdf_to_text: テスト注入用 PDF テキスト変換（既定は pdftotext）
+        """
+        self.session = session
+        self.min_interval_seconds = max(float(min_interval_seconds), MIN_INTERVAL_SECONDS)
+        self.max_bytes = max_bytes
+        self._fetch_bytes = fetch_bytes or _default_fetch_bytes
+        self._sleep = sleep or asyncio.sleep
+        self._pdf_to_text = pdf_to_text or pdf_to_text_default
+        self.repository = BuybackDisclosureRepository(session)
+        self._last_fetch_at: Optional[float] = None
+
+    async def _throttle(self) -> None:
+        """前回取得からの間隔が最低間隔以上になるよう待機します."""
+        import time
+
+        now = time.monotonic()
+        if self._last_fetch_at is not None:
+            wait = self.min_interval_seconds - (now - self._last_fetch_at)
+            if wait > 0:
+                await self._sleep(wait)
+        self._last_fetch_at = time.monotonic()
+
+    async def _fetch_pdf(self, source_url: str) -> bytes:
+        """TDnet PDF を取得します（403/429 はレート制限例外）.
+
+        Raises:
+            BuybackRateLimitError: 403/429 の場合
+            RuntimeError: その他の取得失敗の場合
+        """
+        url = unwrap_tdnet_url(source_url)
+        await self._throttle()
+        status, body = await self._fetch_bytes(url)
+        if status in (403, 429):
+            raise BuybackRateLimitError(f"TDnet PDF rate limited: status={status} url={url}")
+        if status != 200:
+            raise RuntimeError(f"TDnet PDF fetch failed: status={status} url={url}")
+        if len(body) > self.max_bytes:
+            raise RuntimeError(f"TDnet PDF too large: {len(body)} bytes url={url}")
+        return body
+
+    async def process_event(
+        self, event: DisclosureEvent
+    ) -> tuple[Optional[BuybackDisclosure], BuybackExtractionResult]:
+        """単一の開示イベントから自己株式レコードを作成・追記します.
+
+        PDF URL の無いイベントは ``error`` 付きの結果を返します
+        （欠損として集計されます）。
+
+        Args:
+            event: 対象の開示イベント（DBに保存済み）
+
+        Returns:
+            (挿入されたレコード or None, 抽出結果)
+        """
+        if not event.document_url:
+            result = BuybackExtractionResult(error="No document URL for disclosure event")
+            return None, result
+
+        body = await self._fetch_pdf(event.document_url)
+        extraction = extract_buyback_from_pdf(
+            body,
+            title=event.title,
+            category=event.category,
+            pdf_to_text=self._pdf_to_text,
+        )
+        if not extraction.is_success or extraction.buyback is None:
+            logger.warning(
+                "Buyback extraction failed sec=%s event_id=%s error=%s",
+                event.sec_code,
+                event.id,
+                extraction.error,
+            )
+            return None, extraction
+
+        record = BuybackDisclosure(
+            **extracted_to_buyback_kwargs(
+                extraction.buyback,
+                disclosure_event_id=int(event.id),
+                sec_code=event.sec_code,
+                disclosed_at=event.disclosed_at,
+                source_document_url=event.document_url,
+            )
+        )
+        inserted = await self.repository.insert_ignoring_duplicates([record])
+        await self.session.commit()
+        if inserted:
+            return inserted[0], extraction
+        existing = await self.repository.find_by_event_and_version(
+            int(event.id), record.extract_version
+        )
+        return existing, extraction
+
+    async def process_events(self, events: list[DisclosureEvent]) -> BuybackBatchResult:
+        """複数の開示イベントを順次処理し、欠損を集計します.
+
+        レート制限（403/429）が発生したら残りを処理せず停止します。
+
+        Args:
+            events: 処理対象イベント一覧（保存済みの DisclosureEvent）
+
+        Returns:
+            集計結果
+        """
+        summary = BuybackBatchResult()
+        for event in events:
+            if event.id is None:  # pragma: no cover - 保存済み前提
+                summary.failed_events[-1] = "Unsaved disclosure event"
+                continue
+            try:
+                record, extraction = await self.process_event(event)
+            except BuybackRateLimitError:
+                logger.warning(
+                    "TDnet PDF rate limit reached; stopping batch at event_id=%s", event.id
+                )
+                summary.stopped_early = True
+                break
+            except Exception as exc:  # noqa: BLE001 - 1件失敗で全体を止めません
+                logger.exception(
+                    "Buyback processing failed sec=%s event_id=%s",
+                    event.sec_code,
+                    event.id,
+                )
+                summary.failed_events[int(event.id)] = str(exc)
+                continue
+
+            summary.events_processed += 1
+            if extraction.missing_fields:
+                summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
+            if extraction.error:
+                summary.failed_events[int(event.id)] = extraction.error
+            if record is not None and extraction.is_success:
+                summary.records_inserted += 1
+        return summary
