@@ -128,3 +128,17 @@ def test_extract_empty_and_broken() -> None:
     """空・壊れた入力は error を返し、例外を上げない."""
     assert extract_shareholding_from_zip(b"").error is not None
     assert extract_shareholding_from_ixbrl(b"not xml at all <").error is not None
+
+
+def test_extract_missing_name_counts_dropped() -> None:
+    """氏名が xsi:nil の保有者は落とさず欠損として数える（黙って落とさない）."""
+    result = extract_shareholding_from_zip(_read("missing_name.zip"), doc_type_code="350")
+    assert result.is_success
+    assert result.report is not None
+    # 名のある保有者のみ株主として残る
+    assert len(result.report.shareholders) == 1
+    assert result.report.shareholders[0].filer_name == "無名ファンド株式会社"
+    assert result.report.shareholders[0].holding_ratio == pytest.approx(0.02)
+    # 落とした保有者は欠損として集計される（無言ではない）
+    assert result.report.dropped_holder_count == 1
+    assert any(m.startswith("filer_name[") for m in result.missing_fields)

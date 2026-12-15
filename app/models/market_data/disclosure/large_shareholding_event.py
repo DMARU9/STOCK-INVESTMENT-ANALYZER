@@ -39,7 +39,8 @@ REPORT_KIND_CORRECTION = "correction"
 ALL_REPORT_KINDS = (REPORT_KIND_INITIAL, REPORT_KIND_CHANGE, REPORT_KIND_CORRECTION)
 
 # 抽出バージョン。概念マッピングや scale/sign 処理を変更したら上げます。
-LARGE_SHAREHOLDING_EXTRACT_VERSION = "1"
+# v2: 保有割合の解釈を「インスタンス小数」に是正（scale 付き表示の二重除算を解消）。
+LARGE_SHAREHOLDING_EXTRACT_VERSION = "2"
 
 
 class LargeShareholdingEvent(SerialPKMixin, TimestampMixin, Base):
@@ -85,8 +86,9 @@ class LargeShareholdingEvent(SerialPKMixin, TimestampMixin, Base):
     is_corporation: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
     # 合計の株券等保有割合（小数表現。例: 0.1343 = 13.43%）。
-    # XBRL の HoldingRatioOfShareCertificatesEtc は表示単位 % で提出されるため、
-    # 抽出時に 100 で割って小数に正規化します（J-Quants の TotalShsRatio と同じ規約）。
+    # XBRL インスタンス値は小数で記録されます（表示 % × 10^scale）。
+    # scale 無しの % 表示で提出された場合のみ 100 で割って正規化します
+    # （J-Quants の TotalShsRatio と同じ規約）。
     holding_ratio: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     # 直前の報告書に記載された株券等保有割合（小数表現）。

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"
+ xmlns:ix="http://www.xbrl.org/2008/inlineXBRL"
+ xmlns:xbrli="http://www.xbrl.org/2003/instance"
+ xmlns:link="http://www.xbrl.org/2003/linkbase"
+ xmlns:xbrldi="http://xbrl.org/2005/xbrldi"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xmlns:jplvh-t="http://disclosure.edinet-fsa.go.jp/taxonomy/jplvh/2024-02-01/jplvh-t"
+ xmlns:axis="http://disclosure.edinet-fsa.go.jp/taxonomy/jplvh/2013-09-01/axis">
+<head><title>大量保有報告書</title></head><body>
+<xbrli:context id="FilingDateInstant"><xbrli:entity><xbrli:segment></xbrli:segment></xbrli:entity><xbrli:period><xbrli:instant>2026-12-15</xbrli:instant></xbrli:period></xbrli:context>
+<xbrli:context id="CoverPageDuration"><xbrli:entity><xbrli:segment></xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2026-12-01</xbrli:startDate><xbrli:endDate>2026-12-15</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="Holder1Duration"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="axis:LargeVolumeHolderAxis">jplvh-t:LargeVolumeHolderMember1FilerMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2026-12-01</xbrli:startDate><xbrli:endDate>2026-12-15</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="Holder2Duration"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="axis:LargeVolumeHolderAxis">jplvh-t:LargeVolumeHolderMember2JointHolderMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2026-12-01</xbrli:startDate><xbrli:endDate>2026-12-15</xbrli:endDate></xbrli:period></xbrli:context>
+<ix:nonNumeric name="jplvh-t:DocumentTitleCoverPage" contextRef="CoverPageDuration">大量保有報告書</ix:nonNumeric>
+<ix:nonNumeric name="jplvh-t:DateWhenFilingRequirementAroseCoverPage" contextRef="CoverPageDuration">2026-12-10</ix:nonNumeric>
+<ix:nonNumeric name="jplvh-t:NameOfIssuer" contextRef="CoverPageDuration">テクノスジャパン株式会社</ix:nonNumeric>
+<ix:nonNumeric name="jplvh-t:SecurityCodeOfIssuer" contextRef="CoverPageDuration">3665</ix:nonNumeric>
+<ix:nonNumeric name="jplvh-t:Name" contextRef="Holder1Duration" xsi:nil="true"/>
+<ix:nonNumeric name="jplvh-t:Name" contextRef="Holder2Duration">無名ファンド株式会社</ix:nonNumeric>
+<ix:nonFraction name="jplvh-t:TotalNumberOfStocksEtcHeld" contextRef="Holder1Duration" scale="0">800,000</ix:nonFraction>
+<ix:nonFraction name="jplvh-t:HoldingRatioOfShareCertificatesEtc" contextRef="Holder1Duration" scale="-2">4.00</ix:nonFraction>
+<ix:nonFraction name="jplvh-t:TotalNumberOfStocksEtcHeld" contextRef="Holder2Duration" scale="0">400,000</ix:nonFraction>
+<ix:nonFraction name="jplvh-t:HoldingRatioOfShareCertificatesEtc" contextRef="Holder2Duration" scale="-2">2.00</ix:nonFraction>
+</body></html>

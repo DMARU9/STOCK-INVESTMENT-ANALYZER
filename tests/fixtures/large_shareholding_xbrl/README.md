@@ -15,6 +15,7 @@ XBRL 要素名の出典: EDINET タクソノミ要素リストの大量保有報
 | `change_joint-ixbrl.htm` / `.zip` | 変更報告書（連名提出2名、5桁証券コード）|
 | `correction-ixbrl.htm` / `.zip` | 訂正大量保有報告書（コード360相当）|
 | `missing_purpose-ixbrl.htm` / `.zip` | 保有目的・報告義務発生日・EDINETコード・個人法人別が欠損 |
+| `missing_name-ixbrl.htm` / `.zip` | 提出者氏名が xsi:nil（落とさず欠損として集計）|
 | `no_axis-ixbrl.htm` / `.zip` | 提出者軸なしの単独提出（フォールバック）|
 
 ## 共通の構造
@@ -28,4 +29,6 @@ XBRL 要素名の出典: EDINET タクソノミ要素リストの大量保有報
 - 提出者ごと: `Name` / `IndividualOrCorporation` / `PurposeOfHolding` /
   `TotalNumberOfStocksEtcHeld` / `HoldingRatioOfShareCertificatesEtc` /
   `HoldingRatioOfShareCertificatesEtcPerLastReport` / `EDINETCodeDEI`
-- 保有割合は表示単位（%）で提出され、抽出時に小数（0.1343=13.43%）に正規化
+- 保有割合のインスタンス値は小数（0.0967=9.67%）。表示（%）に scale が
+  付き、インスタンス値 = 表示 × 10^scale（例: 表示 6.70・scale=-2 → 0.0670）
+- 氏名が `xsi:nil` の提出者（`missing_name`）は落とさず欠損として数える

@@ -91,7 +91,7 @@ async def test_service_process_document_inserts(session: AsyncSession) -> None:
     assert row.holding_ratio == pytest.approx(0.067)
     assert row.report_kind == "initial"
     assert row.is_new is True
-    assert row.extract_version == "1"
+    assert row.extract_version == "2"
     assert row.source_document_url is not None
 
     total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))

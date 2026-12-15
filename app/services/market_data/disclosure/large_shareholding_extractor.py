@@ -24,8 +24,12 @@ EDINET が配布する大量保有報告書・変更報告書の XBRL ZIP 内 In
   ``DateWhenFilingRequirementAroseCoverPage``（報告義務発生日・表紙）/
   ``DocumentTitleCoverPage``（文書題名・表紙）/
   ``ReasonForFilingChangeReportCoverPage``（変更報告書の理由・表紙）。
-  数値の単位は表示単位（%）であり、小数（0.1343=13.43%）に正規化します
-  （J-Quants 大量保有報告書 API の ``TotalShsRatio`` と同じ規約）。
+  保有割合のインスタンス値は小数で記録されます（0.0967=9.67%）。
+  Inline XBRL の表示値（%）に scale が付く場合はインスタンス値 =
+  表示値 × 10^scale です（例: 表示 9.67・scale=-2 → 0.0967）。
+  公開パーサ（matthelmer/edinet-tools の large_holding / extraction）も
+  インスタンス値を小数として保持します（100 で割る換算はしません）。
+  J-Quants 大量保有報告書 API の ``TotalShsRatio`` と同じ規約です。
 
 - 提出者ごとの数字の切り分けは、コンテキストのディメンション軸
   ``LargeVolumeHolderAxis``（値を ``LargeVolumeHolderMember`` 等の
@@ -136,6 +140,9 @@ class ExtractedReport:
     is_new: bool = True
     shareholders: list[ExtractedShareholder] = field(default_factory=list)
     source_document: Optional[str] = None
+    # 氏名が取れずに落とした提出者コンテキストの数・内訳（黙って落とさない）。
+    dropped_holder_count: int = 0
+    dropped_holder_members: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -199,18 +206,36 @@ def _clean_text(text: Optional[str]) -> Optional[str]:
 
 
 def _parse_ratio_percent(elem: ET.Element) -> Optional[float]:
-    """保有割合（表示単位 %）を小数（0.1343=13.43%）に正規化します.
+    """保有割合を小数（0.1343=13.43%）として返します.
 
-    XBRL の ``HoldingRatioOfShareCertificatesEtc`` は常に表示単位（%）で
-    提出されます（例: 13.43 は 13.43%）。100 で割って小数表現にします。
-    1.00% や 0.50% のような 1 以下の値も % 単位であるため、
-    値の大小では単位を判定せず、常に 100 で割り小数を得ます
-    （J-Quants の ``TotalShsRatio`` と同じ規約です）。
+    XBRL インスタンス値は小数で記録されます（例: 0.0967=9.67%）。
+    Inline XBRL では表示値（%）に ``scale`` が付き、インスタンス値 =
+    表示値 × 10^scale です（例: 表示 9.67・scale=-2 → 0.0967）。
+    ``_parse_float_value`` は scale/sign を適用済みのため、その結果を
+    そのまま返します（100 で割る二重の単位換算はしません）。
+    表示値が % 単位で scale 無しで提出された場合は値が 1 を超えるため、
+    その場合のみ 100 で割って小数に正規化します（後方互換）。
     """
+    if _is_nil(elem):
+        return None
+    text = "".join(elem.itertext()).strip()
+    if not text:
+        return None
     value = _parse_float_value(elem)
     if value is None:
         return None
-    return value / 100.0
+    # scale 無しの % 表示（例: 9.67）は 1 を超えるため小数に戻します。
+    # scale 付きのインスタンス値（0.0967）はそのまま保持します。
+    scale_raw = elem.get("scale")
+    has_scale = False
+    if scale_raw is not None:
+        try:
+            has_scale = int(scale_raw) != 0
+        except ValueError:
+            has_scale = False
+    if not has_scale and value > 1.0:
+        return value / 100.0
+    return value
 
 
 def _holder_member_of(ctx: _Context) -> Optional[str]:
@@ -393,10 +418,13 @@ def _extract_from_root(
 
     members = _collect_holder_members(facts, contexts)
     shareholders: list[ExtractedShareholder] = []
+    dropped_members: list[str] = []
     for member in members:
         name_text = _find_text_for_member(root, contexts, CONCEPT_HOLDER_NAME, member=member)
         filer_name = _clean_text(name_text) or ""
         if not filer_name:
+            # 氏名が取れない提出者は無言で落とさず、欠損として数えます。
+            dropped_members.append(member if member is not None else "<no-holder-axis>")
             continue
 
         edinet_code_text = _find_text_for_member(
@@ -463,6 +491,8 @@ def _extract_from_root(
         is_new=is_new,
         shareholders=shareholders,
         source_document=source_document,
+        dropped_holder_count=len(dropped_members),
+        dropped_holder_members=list(dropped_members),
     )
     missing = collect_missing_fields(report)
     return LargeShareholdingExtractionResult(report=report, missing_fields=missing)
@@ -476,6 +506,8 @@ def collect_missing_fields(report: ExtractedReport) -> list[str]:
     purpose）は提出者ごとに数え、項目名に提出者名を付けます
     （例: ``holding_ratio[株式会社ABC]``）。
     ``change_reason`` は変更報告書（report_kind == "change"）の場合のみ数えます。
+    氏名が取れずに落とした提出者は ``filer_name[<member>]`` として数え、
+    提出者が1名も取れなかった場合は ``shareholders`` を数えます。
     """
     missing: list[str] = []
     if not report.sec_code:
@@ -484,6 +516,10 @@ def collect_missing_fields(report: ExtractedReport) -> list[str]:
         missing.append("obligation_date")
     if report.report_kind == REPORT_KIND_CHANGE and not report.change_reason:
         missing.append("change_reason")
+    for member in report.dropped_holder_members:
+        missing.append(f"filer_name[{member}]")
+    if not report.shareholders:
+        missing.append("shareholders")
     for holder in report.shareholders:
         for field_name in VECTOR_FIELDS:
             if getattr(holder, field_name) is None:
