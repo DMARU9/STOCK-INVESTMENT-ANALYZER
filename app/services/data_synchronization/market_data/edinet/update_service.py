@@ -508,12 +508,13 @@ class EdinetAggregateUpdateService:
                     return {"_no_doc_id": True, "doc": doc}
                 async with semaphore:
                     try:
-                        # 既存テストが process_document をスタブしている場合は
-                        # 並列設定でもそちらを優先し、その結果を保存済みとして扱う。
-                        # 本番の process_document は _prepare_document+_save_prepared
-                        # の薄いラッパーであり、分割経路と結果は同一である。
-                        _is_stubbed = "process_document" in self.__dict__
-                        if self.max_workers <= 1 or _is_stubbed:
+                        # 本番経路は並列度によらず _prepare_document のみを先行させ、
+                        # 保存は SAVEPOINT 内の _save_prepared に寄せる。
+                        # 逐次でも処理を process_document（準備＋保存）で先行させると
+                        # SAVEPOINT が保存後に張られ、部分書き込みが巻き戻らない。
+                        # テストが process_document をスタブする場合のみ、
+                        # スタブ結果を保存済みとして短絡する（テスト側の都合）。
+                        if "process_document" in self.__dict__:
                             summary = await self.process_document(
                                 doc_id,
                                 session=session,
@@ -525,7 +526,6 @@ class EdinetAggregateUpdateService:
                                 save_doc_id=effective_doc_id(doc),
                             )
                             summary["_already_saved"] = True
-                            summary["_sequential"] = True
                             summary["_doc"] = doc
                             return summary
                         prepared = await self._prepare_document(
@@ -759,10 +759,9 @@ class EdinetAggregateUpdateService:
                 total_db_operation_time += _doc_metrics.get("db_operation_time_seconds", 0.0)
                 processed_docs += 1
 
-                # 逐次+非原子で保存済みの結果はエラーをここで判定する
-                # （原子モードは SAVEPOINT 内でエラー検出済みのため対象外）
+                # スタブ互換（_prepare で短絡した保存済み結果）で非原子の場合、
+                # エラーはここで判定する（本番経路は非原子でも下の分岐で判定する）
                 _already_saved = summary.pop("_already_saved", False)
-                summary.pop("_sequential", None)
                 if _already_saved and not transaction_atomic:
                     _has_error = any(
                         r.get("status") == "error" for r in summary.get("results", [])
