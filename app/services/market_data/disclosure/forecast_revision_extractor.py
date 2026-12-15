@@ -62,6 +62,7 @@ from app.services.market_data.disclosure.earnings_summary_extractor import (
     RESULT_FORECAST_AXIS,
     SALES_CONCEPTS,
     ExtractionError,
+    _Context,
     _collect_contexts,
     _find_text_fact,
     _has_concept,
@@ -205,7 +206,7 @@ def _load_revision_ixbrl(zip_bytes: bytes) -> tuple[str, ET.Element]:
 
 def _find_prev_current_fact(
     facts: dict[tuple[str, str], ET.Element],
-    contexts: dict[str, ET.Element] | dict,
+    contexts: dict[str, _Context],
     concepts: tuple[str, ...],
     *,
     consolidated: bool,
@@ -223,10 +224,10 @@ def _find_prev_current_fact(
         for (fact_concept, ref), elem in facts.items():
             if fact_concept != concept:
                 continue
-            ctx = contexts.get(ref)  # type: ignore[attr-defined]
+            ctx = contexts.get(ref)
             if ctx is None:
                 continue
-            dims = ctx.dims  # type: ignore[attr-defined]
+            dims = ctx.dims
             if dims.get(CONSOLIDATED_AXIS) != want_member:
                 continue
             if dims.get(RESULT_FORECAST_AXIS) != MEMBER_FORECAST:
