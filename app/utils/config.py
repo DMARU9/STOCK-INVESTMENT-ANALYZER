@@ -223,6 +223,16 @@ class Settings(BaseSettings):
     # 1実行あたりの API コール数上限（日次上限）
     TDNET_DAILY_API_LIMIT: int = Field(5000, description="Max TDnet API calls per run")
 
+    # 決算短信サマリー XBRL 設定（JPX 恒久アーカイブ）
+    # - 生 XBRL ZIP 保存先（容量が許す範囲。未設定の場合は保存しない）
+    EARNINGS_XBRL_RAW_DIR: Optional[str] = Field(
+        None, description="Directory to save raw earnings XBRL ZIP archives"
+    )
+    # JPX アーカイブ取得間隔の最小値（秒）。設計どおり最低 0.5 秒。
+    EARNINGS_MIN_INTERVAL_SECONDS: float = Field(
+        0.5, description="Minimum interval between JPX archive fetches in seconds"
+    )
+
     # バッチ処理設定
     batch: BatchProcessingSettings = Field(default_factory=BatchProcessingSettings)
 
