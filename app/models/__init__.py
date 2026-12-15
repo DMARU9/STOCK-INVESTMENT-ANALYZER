@@ -8,6 +8,7 @@ from .account import Account, AccountPortfolios, AccountTransactions
 from .market_data import (
     IS_ACTIVE,
     IS_INACTIVE,
+    DisclosureEvent,
     DividendYieldHistory,
     EdinetCashFlowStatement,
     EdinetDocument,
@@ -37,6 +38,7 @@ __all__ = [
     "Account",
     "AccountPortfolios",
     "AccountTransactions",
+    "DisclosureEvent",
     "DividendYieldHistory",
     "DividendYieldMonitoring",
     "RelativeStrength",

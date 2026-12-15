@@ -211,6 +211,18 @@ class Settings(BaseSettings):
         None, description="Base URL for EDINET API (defaults to the current host)"
     )
 
+    # TDnet 開示イベント設定（やのしん TDnet WEB-API）
+    # - 生 JSON 保存先（取得不能時の再投入用。やのしん停止リスク対策）
+    TDNET_RAW_JSON_DIR: Optional[str] = Field(
+        None, description="Directory to save raw TDnet JSON responses"
+    )
+    # API コール間隔の最小値（秒）。設計どおり最低 0.5 秒。
+    TDNET_MIN_INTERVAL_SECONDS: float = Field(
+        0.5, description="Minimum interval between TDnet API calls in seconds"
+    )
+    # 1実行あたりの API コール数上限（日次上限）
+    TDNET_DAILY_API_LIMIT: int = Field(5000, description="Max TDnet API calls per run")
+
     # バッチ処理設定
     batch: BatchProcessingSettings = Field(default_factory=BatchProcessingSettings)
 

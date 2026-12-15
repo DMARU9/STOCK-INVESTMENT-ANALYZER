@@ -1,0 +1,60 @@
+{
+  "total_count": 3,
+  "condition_desc": "2026-12-15に報告された適時開示情報一覧",
+  "items": [
+    {
+      "Tdnet": {
+        "id": "1301071",
+        "pubdate": "2026-12-15 15:35:00",
+        "company_code": "43910",
+        "company_name": "Ｇロガー",
+        "title": "譲渡制限付株式報酬としての自己株式の処分及び一部失権に関するお知らせ",
+        "document_url": "https://www.release.tdnet.info/inbs/140120261215597172.pdf",
+        "url_report_type_summary": null,
+        "url_report_type_fs_consolidated": null,
+        "url_report_type_fs_non_consolidated": null,
+        "url_report_type_earnings_forecast": null,
+        "url_report_type_expected_dividends": null,
+        "url_xbrl": null,
+        "markets_string": "東",
+        "update_history": null
+      }
+    },
+    {
+      "Tdnet": {
+        "id": "1301072",
+        "pubdate": "2026-12-15 15:32:00",
+        "company_code": "43430",
+        "company_name": "イオン",
+        "title": "2027年2月期 11月度の業績",
+        "document_url": "https://www.release.tdnet.info/inbs/140120261215597122.pdf",
+        "url_report_type_summary": null,
+        "url_report_type_fs_consolidated": null,
+        "url_report_type_fs_non_consolidated": null,
+        "url_report_type_earnings_forecast": null,
+        "url_report_type_expected_dividends": null,
+        "url_xbrl": null,
+        "markets_string": "東",
+        "update_history": null
+      }
+    },
+    {
+      "Tdnet": {
+        "id": "1301073",
+        "pubdate": "2026-12-15 15:30:00",
+        "company_code": "14440",
+        "company_name": "Ｇニッソウ",
+        "title": "2027年7月期第1四半期決算短信〔日本基準〕（連結）",
+        "document_url": "https://www.release.tdnet.info/inbs/140120261214596367.pdf",
+        "url_report_type_summary": null,
+        "url_report_type_fs_consolidated": null,
+        "url_report_type_fs_non_consolidated": null,
+        "url_report_type_earnings_forecast": null,
+        "url_report_type_expected_dividends": null,
+        "url_xbrl": "https://www.release.tdnet.info/inbs/140120261214596367.xbrl",
+        "markets_string": "東",
+        "update_history": null
+      }
+    }
+  ]
+}
