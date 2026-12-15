@@ -152,3 +152,63 @@ class LargeShareholdingEventRepository(BaseRepository[LargeShareholdingEvent]):
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def list_asof(
+        self,
+        sec_code: str,
+        *,
+        as_of: datetime,
+        report_kind: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[LargeShareholdingEvent]:
+        """指定時点で提出済みの大量保有報告を返します（as-of クエリ）.
+
+        submitted_at <= as_of の条件で、sec_code が一致する行を提出日時の
+        降順で返します。訂正版（report_kind=correction）の提出前の時点では
+        旧値のみが返り、訂正提出後は訂正行も含まれます（最新1件は get_asof）。
+
+        Args:
+            sec_code: 証券コード（4桁）
+            as_of: 基準日時（この時点までに提出されたもの）
+            report_kind: 指定時は報告書区分で絞り込みます
+            limit: 最大取得件数
+
+        Returns:
+            as_of 時点で提出済みの大量保有報告一覧（新しい順）
+        """
+        stmt = select(LargeShareholdingEvent).where(
+            LargeShareholdingEvent.sec_code == sec_code,
+            LargeShareholdingEvent.submitted_at <= as_of,
+        )
+        if report_kind is not None:
+            stmt = stmt.where(LargeShareholdingEvent.report_kind == report_kind)
+        stmt = stmt.order_by(LargeShareholdingEvent.submitted_at.desc()).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_latest_by_filer_asof(
+        self,
+        sec_code: str,
+        *,
+        as_of: datetime,
+        limit: int = 100,
+    ) -> List[LargeShareholdingEvent]:
+        """指定時点で提出者ごとの最新保有報告を返します（as-of クエリ）.
+
+        submitted_at <= as_of の条件で、sec_code が一致する行を提出者ごとに
+        最新1件ずつ返します。訂正版は提出者の最新行として扱います
+        （訂正前の時点では旧値が、訂正後は訂正値が返ります）。
+
+        Args:
+            sec_code: 証券コード（4桁）
+            as_of: 基準日時（この時点までに提出されたもの）
+            limit: 最大取得件数（提出者数ではなく行数として扱います）
+
+        Returns:
+            提出者ごとの最新行（提出日時の降順）
+        """
+        rows = await self.list_asof(sec_code, as_of=as_of, limit=limit)
+        latest_by_filer: dict[str, LargeShareholdingEvent] = {}
+        for row in rows:
+            latest_by_filer.setdefault(row.filer_name, row)
+        return list(latest_by_filer.values())

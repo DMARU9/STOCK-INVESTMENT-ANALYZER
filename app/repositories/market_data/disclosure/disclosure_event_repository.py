@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import List, Optional
 
 from sqlalchemy import select
@@ -124,3 +125,74 @@ class DisclosureEventRepository(BaseRepository[DisclosureEvent]):
                 if existing is not None:
                     inserted.append(existing)
         return inserted
+
+    async def list_asof(
+        self,
+        sec_code: str,
+        *,
+        as_of: datetime,
+        category: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[DisclosureEvent]:
+        """指定時点で公表済みの開示イベントを返します（as-of クエリ）.
+
+        disclosed_at <= as_of の条件で、sec_code が一致する行を開示日時の
+        降順で返します。未来の開示は含まれません（訂正前の時点では訂正行は
+        含まれず、訂正公表後は訂正行も含まれます）。
+
+        Args:
+            sec_code: 証券コード（4桁）
+            as_of: 基準日時（この時点までに開示されたもの）
+            category: 指定時はこのカテゴリのみを返します
+            limit: 最大取得件数
+
+        Returns:
+            as_of 時点で公表済みの開示イベント一覧（新しい順）
+        """
+        stmt = select(DisclosureEvent).where(
+            DisclosureEvent.sec_code == sec_code,
+            DisclosureEvent.disclosed_at <= as_of,
+        )
+        if category is not None:
+            stmt = stmt.where(DisclosureEvent.category == category)
+        stmt = stmt.order_by(DisclosureEvent.disclosed_at.desc()).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_asof_range(
+        self,
+        sec_code: str,
+        *,
+        as_of: datetime,
+        since: Optional[datetime] = None,
+        category: Optional[str] = None,
+        limit: int = 1000,
+    ) -> List[DisclosureEvent]:
+        """指定時点で公表済みの開示イベントを期間指定で返します（as-of クエリ）.
+
+        disclosed_at <= as_of（および since 指定時は disclosed_at > since）の
+        条件で、sec_code が一致する行を開示日時の昇順で返します。
+        since は前回の基準日時として使う想定で、バックテストの差分取得に
+        使えます。
+
+        Args:
+            sec_code: 証券コード（4桁）
+            as_of: 基準日時（この時点までに開示されたもの）
+            since: この日時より後の開示のみを返します（None の場合は下限なし）
+            category: 指定時はこのカテゴリのみを返します
+            limit: 最大取得件数
+
+        Returns:
+            as_of 時点で公表済みの開示イベント一覧（古い順）
+        """
+        stmt = select(DisclosureEvent).where(
+            DisclosureEvent.sec_code == sec_code,
+            DisclosureEvent.disclosed_at <= as_of,
+        )
+        if since is not None:
+            stmt = stmt.where(DisclosureEvent.disclosed_at > since)
+        if category is not None:
+            stmt = stmt.where(DisclosureEvent.category == category)
+        stmt = stmt.order_by(DisclosureEvent.disclosed_at.asc()).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
