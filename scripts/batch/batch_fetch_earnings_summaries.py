@@ -26,7 +26,6 @@ Summary Inline XBRL から数値を抽出して earnings_summary_snapshot へ
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 from pathlib import Path
 from typing import Optional
@@ -42,7 +41,7 @@ from app.services.market_data.disclosure.jpx_archive_service import (
     JpxRateLimitError,
 )
 from app.utils.config import get_settings
-from app.utils.database import get_engine
+from app.utils.database import get_engine, run_batch
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -199,7 +198,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     """エントリポイント."""
     logging.basicConfig(level=logging.INFO)
     args = _parse_args(argv)
-    return asyncio.run(_run(args))
+    return run_batch(lambda: _run(args))
 
 
 if __name__ == "__main__":

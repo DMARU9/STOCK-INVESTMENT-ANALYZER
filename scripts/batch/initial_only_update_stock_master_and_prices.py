@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -24,7 +23,7 @@ from app.services.data_synchronization.market_data.stock_price.fetcher import St
 from app.services.data_synchronization.market_data.stock_price.saver import StockPriceSaver
 from app.services.market_data.stock_price.service import StockPriceService
 from app.services.market_data.stock_price.validator import StockPriceValidator
-from app.utils.database import close_db, get_engine
+from app.utils.database import get_engine, run_batch
 
 logger = logging.getLogger(__name__)
 
@@ -98,12 +97,9 @@ async def _run(timeframe: str = "1d", batch_size: int = 500) -> None:
             for error in errors[:10]:  # 最初の10件だけ表示
                 logger.warning("  %s: %s", error.get("symbol"), error.get("errors"))
 
-    # 終了時はデータをそのまま残し、接続プールを破棄してプロセスが正常終了するようにする
+    # 終了時はデータをそのまま残す。エンジン破棄（プロセス終了の担保）は
+    # run_batch が finally で行う。
     logger.info("Finished run; data retained in DB - disposing engine to exit")
-    try:
-        await close_db()
-    except Exception:
-        logger.exception("Failed to dispose DB engine cleanly")
 
 
 def _parse_args() -> argparse.Namespace:
@@ -126,7 +122,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     args = _parse_args()
     try:
-        asyncio.run(_run(timeframe=args.timeframe, batch_size=args.batch_size))
+        run_batch(lambda: _run(timeframe=args.timeframe, batch_size=args.batch_size))
     except Exception as e:
         logger.exception("Script failed: %s", e)
         raise

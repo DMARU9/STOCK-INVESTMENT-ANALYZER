@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import csv
 from pathlib import Path
 from typing import Optional
@@ -27,7 +26,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.models.market_data.stock_master.sector_33_master import Sector33Master
 from app.models.market_data.stock_master.stock_master import StockMaster
 from app.models.screening import ScreeningResult
-from app.utils.database import get_engine
+from app.utils.database import get_engine, run_batch
 
 CSV_HEADERS = [
     "銘柄コード（stock_code）",
@@ -167,7 +166,7 @@ def main() -> None:
         Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
-    asyncio.run(export_csv(args.status, args.year, out_path))
+    run_batch(lambda: export_csv(args.status, args.year, out_path))
 
 
 if __name__ == "__main__":

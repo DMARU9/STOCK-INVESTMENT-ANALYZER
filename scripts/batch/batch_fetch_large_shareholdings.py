@@ -24,7 +24,6 @@ EDINET API（既存の ``EdinetAPIClient`` と同一の Subscription-Key を流�
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 from datetime import date, timedelta
 from typing import Optional
@@ -36,7 +35,7 @@ from app.services.market_data.disclosure.large_shareholding_service import (
     LargeShareholdingService,
 )
 from app.utils.config import get_settings
-from app.utils.database import get_engine
+from app.utils.database import get_engine, run_batch
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -168,7 +167,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     """エントリポイント."""
     logging.basicConfig(level=logging.INFO)
     args = _parse_args(argv)
-    return asyncio.run(_run(args))
+    return run_batch(lambda: _run(args))
 
 
 if __name__ == "__main__":
