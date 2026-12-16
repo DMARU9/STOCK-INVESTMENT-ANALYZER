@@ -197,6 +197,16 @@ class MarginCandidateService:
                 if not asof_dates:
                     raise ValueError(f"no margin balance data published as of {as_of_dt}")
                 target_date = max(asof_dates)
+        else:
+            # 明示指定日は遡らない。as-of 時点で未公表なら 0件レポートにせず異常とする
+            # （未公表の日を黙って別の日に置き換えたり、空の結果を正常扱いしない）。
+            published = await self.margin_repo.list_on_date_asof(
+                target_date, as_of=as_of_dt, balance_type=BALANCE_TYPE_MARGIN_TOTAL
+            )
+            if not published:
+                raise ValueError(
+                    f"no margin balance data for {target_date} published as of {as_of_dt}"
+                )
 
         # 5営業日前の基準日: as-of 時点で公表済みの、対象日以前で数えて6番目に古い日付。
         # 未公表の日付を数えると比較がずれるため、蓄積日付からではなく

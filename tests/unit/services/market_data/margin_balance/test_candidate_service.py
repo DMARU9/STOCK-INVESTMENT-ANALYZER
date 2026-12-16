@@ -74,6 +74,11 @@ class FakeMarginRepo:
         as_of: datetime,
         balance_type: str,
     ) -> List[MarginBalance]:
+        # 本物のリポジトリ同様、as-of 時点で未公表の行は返さない。
+        # 各対象日は当日 16:00 公表とみなす（テストの _row も 16:00 公表）。
+        published_at = datetime(target_date.year, target_date.month, target_date.day, 16, 0)
+        if published_at > as_of:
+            return []
         return [
             _row(target_date, code, shares)
             for code, shares in self.balances.get(target_date, {}).items()
@@ -279,6 +284,31 @@ class TestMissingDataIsExplicit:
         service = _make_service({})
         with pytest.raises(ValueError):
             await service.extract(as_of=AS_OF)
+
+    async def test_explicit_target_unpublished_at_as_of_raises(self) -> None:
+        """明示指定日が as-of 時点で未公表なら 0件レポートではなく ValueError."""
+        # 対象日 12/15 の残高は 12/15 16:00 公表。その前の as_of（同日 15:00）で引く。
+        service = _make_service()
+        before_publish = datetime(2026, 12, 15, 15, 0)
+        with pytest.raises(ValueError, match="published as of"):
+            await service.extract(target_date=TODAY, as_of=before_publish)
+
+    async def test_explicit_target_published_at_as_of_is_used(self) -> None:
+        """明示指定日が as-of 時点で公表済みなら通常どおり判定する."""
+        service = _make_service()
+        report = await service.extract(target_date=TODAY, as_of=AS_OF)
+        assert report.target_date == TODAY
+        assert [c.sec_code for c in report.candidates] == ["13010"]
+
+    async def test_unspecified_target_falls_back_to_published_latest(self) -> None:
+        """未指定時は as-of で未公表の最新日を選ばず、公表済みの最新日へ遡る."""
+        # 最新日 12/16 は as-of（12/16 15:00、公表前）では未公表。
+        balances = _default_balances()
+        balances[date(2026, 12, 16)] = {"13010": 800}
+        service = _make_service(balances)
+        before_publish = datetime(2026, 12, 16, 15, 0)
+        report = await service.extract(as_of=before_publish)
+        assert report.target_date == TODAY
 
 
 @pytest.mark.asyncio

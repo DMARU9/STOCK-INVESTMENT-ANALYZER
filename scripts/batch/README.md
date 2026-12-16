@@ -49,11 +49,13 @@ poetry run python -m scripts.batch.runner
 ```
 
 - Oracle（Linux）の cron は **runner 経由の1本だけ**を登録します。信用残高取得は runner の取得系ジョブに含まれるため、`batch_fetch_margin_balance` を単体で cron に登録しないでください（runner と併用すると同じ PDF を二重に取得します）。**単体 cron の追加は禁止**です（runner 一本化。取得系・計算系とも runner から実行し、単体ジョブを cron に併設しません）。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
+- 既存の runner は **16:00（JST）に1本だけ**登録されています。下の例は既存の1本に合わせたもので、**これを既存 cron に追加登録しないでください**。runner が2本になると全ジョブが1日2回走ります（置き換える場合は既存行を編集し、行を増やさない）。
 ```cron
-# 毎日 06:00（JST 想定のホスト時刻）。ログは追記。
-0 6 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.runner >> logs/cron_batch.log 2>&1
+# 毎日 16:00（JST 想定のホスト時刻）。ログは追記。runner は1本だけ。
+0 16 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.runner >> logs/cron_batch.log 2>&1
 ```
   `rotate_log` は失敗してもバッチ本体を止めないよう `;` で繋ぎます（ローテーションの記録は `logs/rotate.log` へ）。
+  上は 16:00 の runner 1本を前提にした例です。既に 16:00 の runner がある場合はこの行を追加せず、既存設定をそのまま使ってください（追加すると runner が2本になり、全ジョブが1日2回走ります）。
   信用残高は JPX が翌営業日夕方に公表するため、runner 内の取得ジョブが毎回直近5営業日を再確認する追いつき方式です（内容が同じなら冪等にスキップ）。403/429 が続くとバックオフ後に中止します。取得間隔は経路によらず最低1秒です。
 
 運用上の注意（短く）
