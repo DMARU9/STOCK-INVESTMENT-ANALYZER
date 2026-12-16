@@ -4,7 +4,7 @@
 
 概要
 - `runner.py` : デフォルトで登録されたバッチジョブを順次実行するランナー（`python -m scripts.batch.runner`）。ジョブ別のログを `log/` 配下に出力します（毎回上書き、先頭に実行時刻を出力）。
-  既定では取得系ジョブ（銘柄マスタ、株価日足・時間足、日経225、EDINET 日次取得）のみを実行し、計算系ジョブ（スクリーニング、レラティブストレングス計算）は実行しません。計算系も実行する場合は `--enable-compute-jobs` を指定します（関連する設定・テーブル・データは残しているため、フラグでいつでも再開できます）。
+  既定では取得系ジョブ（銘柄マスタ、株価日足・時間足、日経225、EDINET 日次取得、JPX 銘柄別信用取引残高）のみを実行し、計算系ジョブ（スクリーニング、レラティブストレングス計算）は実行しません。計算系も実行する場合は `--enable-compute-jobs` を指定します（関連する設定・テーブル・データは残しているため、フラグでいつでも再開できます）。
 
 主要スクリプト（簡易説明）
 - `batch_fetch_stock_master.py` : `/api/v1/stock-master/fetch` を TestClient 経由で呼び出して銘柄マスタを更新します。`--sample` オプションあり。
@@ -12,6 +12,8 @@
 - `batch_fetch_edinet_data.py` : EDINET データを取得するバッチ（`--start-date`/`--end-date` が必須）。ランナーは既定で前日を指定して呼び出します。
 - `batch_run_screening.py` : スクリーニング処理を実行するバッチ（ScreeningService を使用）。
 - `batch_dividend_yield_monitoring.py` / `batch_dividend_yield_history.py` : 配当利回り関連の監視・履歴処理バッチ。
+- `batch_fetch_margin_balance.py` : JPX の「銘柄別信用取引残高」（日次 PDF）を取得し、生 PDF を保存したうえで `margin_balance` / `margin_balance_document` に追記します。同一内容の再取得は冪等にスキップし、訂正・再公表は revision を上げた新行として残します。初回は `--force`（公表ページの全営業日）、通常は未蓄積の日付＋直近 `MARGIN_PENDING_DAYS` 営業日の再確認、`--status` で蓄積状況、`--date YYYY-MM-DD` で日付指定。403/429 が続くとバックオフ後に中止します（終了コード 2）。`pdftotext`（poppler-utils）が必要です。
+- `batch_extract_margin_candidates.py` : 蓄積した信用残高から「信用買い残が5営業日で -20% 以上減・株価 +3% 未満・本業黒字・下方修正なし・分割除外」の候補を読み取り専用で抽出して表示します（売買指示はしません）。既存データで判定できない項目は `missing` に欠損理由を出します。
 - `rotate_log.py` : cron バッチログのローテーション（50MB 超で gzip 退避、最新 7 世代保持）。cron 行の先頭で実行します（`python -m scripts.batch.rotate_log --log-file logs/cron_batch.log`）。cron の書き方は `docs/operations/oracle-reflect-runbook.md` の「cron ログのローテーション」を参照。
 
 - `initial_only_update_stock_master_and_prices.py` : プロジェクトの初回セットアップ時にのみ実行することを意図したスクリプト。銘柄マスタを全取得して保存し、全銘柄の `1d` 株価を取得してDBに保存します（大規模処理のため通常運用では実行しないでください）。
@@ -31,6 +33,10 @@ poetry run python -m scripts.batch.batch_fetch_stock_master
 poetry run python -m scripts.batch.batch_fetch_stock_master --sample --sample-size 100 --batch-size 500
 poetry run python -m scripts.batch.batch_fetch_stock_prices --days 30
 poetry run python -m scripts.batch.batch_fetch_edinet_data --start-date 2025-06-24 --end-date 2025-06-24
+poetry run python -m scripts.batch.batch_fetch_margin_balance             # 日次（未蓄積＋直近5営業日を再確認）
+poetry run python -m scripts.batch.batch_fetch_margin_balance --force     # 初回（公表ページの全営業日）
+poetry run python -m scripts.batch.batch_fetch_margin_balance --status    # 蓄積状況
+poetry run python -m scripts.batch.batch_extract_margin_candidates        # 候補抽出（読み取り専用）
 # 初回セットアップ専用スクリプトの実行例（注意: 基本1回だけ実行）
 poetry run python -m scripts.batch.initial_only_update_stock_master_and_prices --timeframe 1d --batch-size 500
 ```
@@ -41,6 +47,14 @@ poetry run python -m scripts.batch.initial_only_update_stock_master_and_prices -
 cd "F:\TAKUMI\GitHub\STOCK-INVESTMENT-ANALYZER"
 poetry run python -m scripts.batch.runner
 ```
+
+- Oracle（Linux）の cron 例。既存の日次バッチに続けて信用残高を取得します。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
+```cron
+# 毎日 06:00（JST 想定のホスト時刻）。ログは追記し、失敗時は終了コード 2 で止まる。
+0 6 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.batch_fetch_margin_balance >> logs/cron_batch.log 2>&1
+```
+  `rotate_log` は失敗してもバッチ本体を止めないよう `;` で繋ぎます（ローテーションの記録は `logs/rotate.log` へ）。
+  信用残高は JPX が翌営業日夕方に公表するため、毎回直近5営業日を再確認する追いつき方式です（内容が同じなら冪等にスキップ）。403/429 が続くとバックオフ後に中止します。
 
 運用上の注意（短く）
 - バッチは冪等性を意識してください（再実行で重複登録しないこと）。

@@ -1,0 +1,360 @@
+"""銘柄別信用取引残高の保存処理（PDF 取得→解析→追記）.
+
+1つの日次 PDF について次の順で処理します。
+
+1. 生 PDF を保存ディレクトリに保存し、SHA256 を記録
+2. 同じ内容（SHA256）が解析済みで登録済みなら何もせずスキップ（冪等）
+3. bbox XML を解析して銘柄別残高を得る
+4. 対象日の最大版 + 1 を新版として、既存の最新版フラグを落としたうえで
+   新しい行を追記する（既存行は UPDATE / DELETE しない）
+5. 取得書類（margin_balance_document）に版・パス・ハッシュ・解析結果を記録
+
+解析に失敗した書類は parsed=False で記録し、次回同じ内容を取得したときに
+同じ版で再解析します。途中で失敗した場合はその書類のトランザクションを
+ロールバックし、次の日付へ進みます（バッチ全体は止めません）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.market_data.margin_balance import (
+    BALANCE_TYPE_MARGIN_NEGOTIABLE,
+    BALANCE_TYPE_MARGIN_STANDARDIZED,
+    BALANCE_TYPE_MARGIN_TOTAL,
+    MARGIN_EXTRACT_VERSION,
+    MARGIN_SOURCE_JPX,
+)
+from app.repositories.market_data.margin_balance import (
+    MarginBalanceDocumentRepository,
+    MarginBalanceRepository,
+)
+from app.services.market_data.margin_balance.mtall_parser import (
+    MarginIssueRow,
+    MtallParseResult,
+    parse_mtall_bbox_xml,
+    published_datetime,
+)
+from app.services.market_data.margin_balance.pdf_text_extractor import extract_bbox_xml
+from app.utils.config import get_settings
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+@dataclass
+class MarginDocumentResult:
+    """1つの PDF の処理結果."""
+
+    target_date: date
+    status: str  # "ingested" | "unchanged" | "failed"
+    revision: Optional[int] = None
+    issue_count: int = 0
+    inserted_rows: int = 0
+    raw_path: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
+    error: Optional[str] = None
+
+
+def _now_jst_naive() -> datetime:
+    """現在時刻（JST・naive）を返します（既存コードの流儀に合わせる）."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
+    except Exception:  # pragma: no cover - zoneinfo が無い環境
+        return datetime.now()
+
+
+def balance_records_from_issue(
+    issue: MarginIssueRow,
+    *,
+    target_date: date,
+    published_at: datetime,
+    fetched_at: datetime,
+    revision: int,
+    source_url: Optional[str],
+    raw_path: Optional[str],
+) -> List[Dict[str, Any]]:
+    """1銘柄分の解析結果を保存用レコード（3種別）に展開します.
+
+    Args:
+        issue: 解析済みの1銘柄分残高
+        target_date: 対象日
+        published_at: 公表日時
+        fetched_at: 取得日時
+        revision: 版
+        source_url: 取得元 URL
+        raw_path: 生 PDF のパス
+
+    Returns:
+        list[dict]: MarginBalance のカラムを持つ辞書のリスト
+    """
+    common: Dict[str, Any] = {
+        "target_date": target_date,
+        "sec_code": issue.sec_code,
+        "isin_code": issue.isin_code,
+        "published_at": published_at,
+        "fetched_at": fetched_at,
+        "source": MARGIN_SOURCE_JPX,
+        "source_url": source_url,
+        "raw_path": raw_path,
+        "revision": revision,
+        "is_latest": True,
+        "extract_version": MARGIN_EXTRACT_VERSION,
+    }
+    per_type: Tuple[Tuple[str, int, int, int, int], ...] = (
+        (
+            BALANCE_TYPE_MARGIN_TOTAL,
+            issue.margin_buy_shares,
+            issue.margin_buy_value,
+            issue.margin_sell_shares,
+            issue.margin_sell_value,
+        ),
+        (
+            BALANCE_TYPE_MARGIN_NEGOTIABLE,
+            issue.negotiable_buy_shares,
+            issue.negotiable_buy_value,
+            issue.negotiable_sell_shares,
+            issue.negotiable_sell_value,
+        ),
+        (
+            BALANCE_TYPE_MARGIN_STANDARDIZED,
+            issue.standardized_buy_shares,
+            issue.standardized_buy_value,
+            issue.standardized_sell_shares,
+            issue.standardized_sell_value,
+        ),
+    )
+    records: List[Dict[str, Any]] = []
+    for balance_type, buy_shares, buy_value, sell_shares, sell_value in per_type:
+        records.append(
+            {
+                **common,
+                "balance_type": balance_type,
+                "margin_buy_shares": buy_shares,
+                "margin_buy_value": buy_value,
+                "margin_sell_shares": sell_shares,
+                "margin_sell_value": sell_value,
+            }
+        )
+    return records
+
+
+class MarginBalanceSaver:
+    """JPX 信用取引残高 PDF の保存クラス."""
+
+    def __init__(self, session: AsyncSession, raw_dir: Optional[str] = None) -> None:
+        """初期化.
+
+        Args:
+            session: DB セッション
+            raw_dir: 生 PDF 保存先（未指定時は設定値）
+        """
+        settings = get_settings()
+        self.session = session
+        self.raw_dir = Path(raw_dir or settings.MARGIN_BALANCE_RAW_DIR)
+        self.balance_repo = MarginBalanceRepository(session)
+        self.document_repo = MarginBalanceDocumentRepository(session)
+
+    def _raw_path_for(self, target_date: date) -> Path:
+        """対象日の生 PDF パスを返します."""
+        return self.raw_dir / f"{target_date.year}" / f"{target_date:%Y%m%d}_mtall.pdf"
+
+    async def save_pdf(
+        self,
+        target_date: date,
+        pdf_bytes: bytes,
+        source_url: str,
+        fetched_at: Optional[datetime] = None,
+    ) -> MarginDocumentResult:
+        """1つの PDF を取得済みバイト列から保存・解析・追記します.
+
+        Args:
+            target_date: 公表ページ上の対象日
+            pdf_bytes: PDF のバイト列
+            source_url: PDF の URL
+            fetched_at: 取得日時（未指定時は現在時刻）
+
+        Returns:
+            MarginDocumentResult: 処理結果
+        """
+        fetched = fetched_at or _now_jst_naive()
+        sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+
+        existing = await self.document_repo.get_by_sha(sha256)
+        if existing is not None and existing.parsed:
+            logger.info(
+                "margin_balance: %s already stored (sha=%s..., doc_id=%d); skip",
+                target_date,
+                sha256[:12],
+                existing.id,
+            )
+            return MarginDocumentResult(
+                target_date=existing.target_date,
+                status="unchanged",
+                revision=existing.revision,
+                raw_path=existing.raw_path,
+            )
+
+        raw_path = self._raw_path_for(target_date)
+        try:
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = raw_path.with_suffix(".pdf.tmp")
+            tmp_path.write_bytes(pdf_bytes)
+            os.replace(tmp_path, raw_path)
+        except OSError as exc:
+            logger.error("margin_balance: failed to save raw PDF: %s", exc)
+            return MarginDocumentResult(
+                target_date=target_date,
+                status="failed",
+                error=f"raw save failed: {exc}",
+            )
+
+        try:
+            parse_result = self._parse_pdf(raw_path)
+        except Exception as exc:  # noqa: BLE001 - 失敗は記録して次へ進む
+            logger.error("margin_balance: parse failed for %s: %s", target_date, exc)
+            await self._record_failed_document(
+                target_date, source_url, raw_path, sha256, len(pdf_bytes), fetched, exc,
+                existing_id=existing.id if existing is not None else None,
+            )
+            return MarginDocumentResult(
+                target_date=target_date,
+                status="failed",
+                raw_path=str(raw_path),
+                error=f"parse failed: {exc}",
+            )
+
+        # PDF 内の対象日を正とする（リンク日付と違えば警告）
+        warnings = list(parse_result.warnings)
+        effective_date = parse_result.target_date or target_date
+        if parse_result.target_date is not None and parse_result.target_date != target_date:
+            warnings.append(
+                f"target_date_mismatch: link={target_date} pdf={parse_result.target_date}"
+            )
+
+        published_at = published_datetime(parse_result.published_at, fetched)
+        note = "; ".join(warnings[:20]) if warnings else None
+
+        try:
+            if existing is not None:
+                # 以前に解析失敗した同じ内容の書類。同じ版で再解析する。
+                revision = existing.revision
+            else:
+                revision = await self.document_repo.max_revision(effective_date) + 1
+            await self.balance_repo.mark_previous_not_latest(effective_date, revision)
+            records: List[Dict[str, Any]] = []
+            for issue in parse_result.issues:
+                records.extend(
+                    balance_records_from_issue(
+                        issue,
+                        target_date=effective_date,
+                        published_at=published_at,
+                        fetched_at=fetched,
+                        revision=revision,
+                        source_url=source_url,
+                        raw_path=str(raw_path),
+                    )
+                )
+            inserted = await self.balance_repo.insert_ignore(records)
+            if existing is not None:
+                await self.document_repo.mark_parsed(
+                    existing.id, note, published_at=published_at, fetched_at=fetched
+                )
+                doc_id = existing.id
+            else:
+                doc = await self.document_repo.add_document(
+                    {
+                        "target_date": effective_date,
+                        "revision": revision,
+                        "source_url": source_url,
+                        "raw_path": str(raw_path),
+                        "content_sha256": sha256,
+                        "size_bytes": len(pdf_bytes),
+                        "published_at": published_at,
+                        "fetched_at": fetched,
+                        "parsed": bool(parse_result.issues),
+                        "parse_note": note,
+                    }
+                )
+                doc_id = doc.id
+            await self.session.commit()
+            logger.info(
+                "margin_balance: %s revision=%d issues=%d rows=%d (doc_id=%d)",
+                effective_date,
+                revision,
+                len(parse_result.issues),
+                inserted,
+                doc_id,
+            )
+            return MarginDocumentResult(
+                target_date=effective_date,
+                status="ingested",
+                revision=revision,
+                issue_count=len(parse_result.issues),
+                inserted_rows=inserted,
+                raw_path=str(raw_path),
+                warnings=warnings,
+            )
+        except Exception as exc:  # noqa: BLE001 - 失敗は記録して次へ進む
+            await self.session.rollback()
+            logger.error(
+                "margin_balance: DB save failed for %s: %s", effective_date, exc
+            )
+            return MarginDocumentResult(
+                target_date=effective_date,
+                status="failed",
+                raw_path=str(raw_path),
+                error=f"db save failed: {exc}",
+            )
+
+    def _parse_pdf(self, raw_path: Path) -> MtallParseResult:
+        """生 PDF を bbox XML 経由で解析します."""
+        xml_text = extract_bbox_xml(str(raw_path))
+        return parse_mtall_bbox_xml(xml_text)
+
+    async def _record_failed_document(
+        self,
+        target_date: date,
+        source_url: str,
+        raw_path: Path,
+        sha256: str,
+        size: int,
+        fetched: datetime,
+        exc: Exception,
+        existing_id: Optional[int] = None,
+    ) -> None:
+        """解析失敗した書類を記録します（次回の再取得時に再試行できるようにする）."""
+        note = f"parse failed: {exc}"[:1000]
+        try:
+            if existing_id is not None:
+                await self.document_repo.mark_parsed(
+                    existing_id, note, published_at=fetched, fetched_at=fetched
+                )
+            else:
+                revision = await self.document_repo.max_revision(target_date) + 1
+                await self.document_repo.add_document(
+                    {
+                        "target_date": target_date,
+                        "revision": revision,
+                        "source_url": source_url,
+                        "raw_path": str(raw_path),
+                        "content_sha256": sha256,
+                        "size_bytes": size,
+                        "published_at": fetched,
+                        "fetched_at": fetched,
+                        "parsed": False,
+                        "parse_note": note,
+                    }
+                )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 記録失敗は握りつぶす
+            await self.session.rollback()
