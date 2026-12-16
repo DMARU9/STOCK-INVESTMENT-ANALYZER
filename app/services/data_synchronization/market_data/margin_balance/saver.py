@@ -83,11 +83,31 @@ def min_expected_issues() -> int:
 _NOTE_MAX_CHARS = 2000
 
 
-def aggregate_warnings(warnings: List[str]) -> List[str]:
-    """銘柄単位の警告を種類（``key:`` 形式の接頭辞）ごとに集約します.
+# 銘柄コード付きの警告（例: ``missing_column:shares:sell_total:13010``）から
+# 種類だけを取り出すための接頭辞パターン。「種類: ... : 5桁コード」を種類に寄せる。
+_ISSUE_CODE_PREFIX_RE = re.compile(r"^(?P<kind>[^:：]+(?:[:：][^:：]+)*?)[:：][0-9A-Z]{4,5}$")
 
-    「sec_code=13010: ...」のような細かい警告が数千件になっても、
-    報告・ログ・書類の note が読める量に収まるようにします。
+
+def _warning_kind(warning: str) -> str:
+    """警告文字列から集約用の種類キーを取り出します.
+
+    銘柄コードで終わる警告はコードを除いた種類までにまとめ、同じ種類の
+    警告が数千銘柄分あっても1行に集約できるようにします。
+    """
+    head = re.split(r"[:：]", warning, maxsplit=1)[0].strip()
+    # 先頭の種類語（``missing_column`` など）に続く修飾（``shares:sell_total``）を
+    # 含め、末尾の銘柄コードだけを落とす。
+    m = _ISSUE_CODE_PREFIX_RE.match(warning.strip())
+    if m:
+        return m.group("kind")
+    return head or warning
+
+
+def aggregate_warnings(warnings: List[str]) -> List[str]:
+    """銘柄単位の警告を種類ごとに集約します.
+
+    「missing_column:shares:sell_total:13010」のような細かい警告が数千件に
+    なっても、報告・ログ・書類の note が読める量に収まるようにします。
 
     Args:
         warnings: 生の警告文字列のリスト
@@ -97,8 +117,7 @@ def aggregate_warnings(warnings: List[str]) -> List[str]:
     """
     groups: Dict[str, List[str]] = {}
     for warning in warnings:
-        key = re.split(r"[:：]", warning, maxsplit=1)[0].strip() or warning
-        groups.setdefault(key, []).append(warning)
+        groups.setdefault(_warning_kind(warning), []).append(warning)
     aggregated: List[str] = []
     for key, items in groups.items():
         if len(items) == 1:
@@ -292,16 +311,19 @@ class MarginBalanceSaver:
             parse_result = self._parse_pdf(tmp_path)
         except Exception as exc:  # noqa: BLE001 - 失敗は記録して次へ進む
             logger.error("margin_balance: parse failed for %s: %s", target_date, exc)
+            # 解析に失敗しても生 PDF は版別パスに残す（記録の raw_path が実在する
+            # ファイルを指し、次回の再解析・調査に使えるようにする）。
+            saved_path = self._persist_raw(tmp_path, raw_path)
             await self._record_failed_document(
-                target_date, source_url, tmp_path, sha256, len(pdf_bytes), fetched, exc,
+                target_date, source_url, saved_path, sha256, len(pdf_bytes), fetched, exc,
                 existing_id=existing.id if existing is not None else None,
                 revision=revision,
             )
-            tmp_path.unlink(missing_ok=True)
             return MarginDocumentResult(
                 target_date=target_date,
                 status="failed",
                 revision=revision,
+                raw_path=str(saved_path) if saved_path is not None else None,
                 error=f"parse failed: {exc}",
             )
 
@@ -311,18 +333,15 @@ class MarginBalanceSaver:
             # 版・保存先は実際の対象日で決める（リンク日付との不一致で衝突しない）
             revision = await self.document_repo.max_revision(effective_date) + 1
         raw_path = self._raw_path_for(effective_date, revision)
-        try:
-            raw_path.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(tmp_path, raw_path)
-        except OSError as exc:
-            logger.error("margin_balance: failed to save raw PDF: %s", exc)
-            tmp_path.unlink(missing_ok=True)
+        saved_path = self._persist_raw(tmp_path, raw_path)
+        if saved_path is None:
             return MarginDocumentResult(
                 target_date=effective_date,
                 status="failed",
                 revision=revision,
-                error=f"raw save failed: {exc}",
+                error="raw save failed",
             )
+        raw_path = saved_path
 
         threshold = min_expected_issues()
         if len(parse_result.issues) < threshold:
@@ -434,11 +453,37 @@ class MarginBalanceSaver:
         xml_text = extract_bbox_xml(str(raw_path))
         return parse_mtall_bbox_xml(xml_text)
 
+    @staticmethod
+    def _persist_raw(tmp_path: Path, raw_path: Path) -> Optional[Path]:
+        """一時ファイルの生 PDF を版別パスへ移します（失敗時は None）.
+
+        既に同版のファイルがある場合も上書きしません（旧版を消さない）。
+        その場合は既存ファイルを正とし、受け取った一時ファイルを破棄します。
+        移動に失敗した場合も一時ファイルを残さず None を返します。
+        """
+        try:
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            if raw_path.exists():
+                # 同じ版のファイルが既にある（再試行）。旧版を壊さないよう上書きせず、
+                # 受け取った一時ファイルを破棄して既存ファイルを正とする。
+                logger.warning(
+                    "margin_balance: raw PDF for %s already exists; keeping it",
+                    raw_path,
+                )
+                tmp_path.unlink(missing_ok=True)
+                return raw_path
+            os.replace(tmp_path, raw_path)
+            return raw_path
+        except OSError as exc:
+            logger.error("margin_balance: failed to save raw PDF: %s", exc)
+            tmp_path.unlink(missing_ok=True)
+            return None
+
     async def _record_failed_document(
         self,
         target_date: date,
         source_url: str,
-        raw_path: Path,
+        raw_path: Optional[Path],
         sha256: str,
         size: int,
         fetched: datetime,
@@ -461,7 +506,7 @@ class MarginBalanceSaver:
                         "target_date": target_date,
                         "revision": revision,
                         "source_url": source_url,
-                        "raw_path": str(raw_path),
+                        "raw_path": str(raw_path) if raw_path is not None else None,
                         "content_sha256": sha256,
                         "size_bytes": size,
                         "published_at": fetched,

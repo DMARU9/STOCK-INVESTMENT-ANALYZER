@@ -260,9 +260,9 @@ def _issue_row_from_pair(
     """株数行と金額行のペアから1銘柄分の残高を組み立てます."""
     warnings: List[str] = []
     if shs is None:
-        warnings.append("missing_shares_row")
+        warnings.append(f"missing_shares_row:{code}")
     if val is None:
-        warnings.append("missing_value_row")
+        warnings.append(f"missing_value_row:{code}")
 
     def nums(row: Optional[_RowTokens]) -> Dict[str, Optional[int]]:
         if row is None:
@@ -290,11 +290,11 @@ def _issue_row_from_pair(
             COL_BUY_STANDARDIZED,
         ):
             if key not in shs_nums:
-                warnings.append(f"missing_column:shares:{key}")
+                warnings.append(f"missing_column:shares:{key}:{code}")
     if val is not None:
         for key in (COL_SELL_TOTAL, COL_BUY_TOTAL):
             if key not in val_nums:
-                warnings.append(f"missing_column:value:{key}")
+                warnings.append(f"missing_column:value:{key}:{code}")
 
     # 検算: 合計 = 一般信用 + 制度信用
     if shs is not None and all(
@@ -315,7 +315,7 @@ def _issue_row_from_pair(
             _value(shs_nums, COL_BUY_NEGOTIABLE)
         ) + abs(_value(shs_nums, COL_BUY_STANDARDIZED))
         if not (sell_ok and buy_ok):
-            warnings.append("shares_total_mismatch")
+            warnings.append(f"shares_total_mismatch:{code}")
 
     isin: Optional[str] = None
     for row in (shs, val):
@@ -418,6 +418,11 @@ def parse_mtall_bbox_xml(xml_text: str) -> MtallParseResult:
         issues[code] = _issue_row_from_pair(
             shs_by_code.get(code), val_by_code.get(code), code
         )
+
+    # 銘柄単位の警告（欠損列・行欠落・検算不一致など）を全体の警告へ合流させる。
+    # 残すのは行ごとに留めると保存側（parse_note 等）で見えなくなるため。
+    for code in sorted(issues):
+        warnings.extend(issues[code].warnings)
 
     if not issues:
         warnings.append("no_issue_rows")

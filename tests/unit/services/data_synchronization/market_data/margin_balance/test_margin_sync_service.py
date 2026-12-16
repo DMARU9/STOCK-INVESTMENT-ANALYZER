@@ -399,6 +399,39 @@ class TestSaverIdempotency:
             __import__("hashlib").sha256(broken).hexdigest()
         )
         assert doc is not None and doc.parsed is False
+        # 解析失敗でも生 PDF は版別に保存され、記録の raw_path は実在ファイルを指す
+        assert doc.raw_path is not None
+        raw = Path(doc.raw_path)
+        assert raw.exists()
+        assert raw.read_bytes() == broken
+        assert raw.name == "20261215_mtall_rev1.pdf"
+        assert first.raw_path == doc.raw_path
+
+    @pytest.mark.asyncio
+    async def test_failed_parse_does_not_overwrite_old_raw_pdf(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        """解析失敗版の生 PDF は旧版を上書きしない."""
+        saver = MarginBalanceSaver(session, raw_dir=str(tmp_path))
+        good = b"first good pdf"
+        bad = b"second broken pdf"
+        first = await saver.save_pdf(
+            target_date=date(2026, 12, 15),
+            pdf_bytes=good,
+            source_url="https://example.com/a.pdf",
+        )
+        second = await saver.save_pdf(
+            target_date=date(2026, 12, 15),
+            pdf_bytes=bad,
+            source_url="https://example.com/b.pdf",
+        )
+        assert first.status == "failed"  # 中身は偽 PDF なので解析は失敗する
+        assert second.status == "failed"
+        old_raw = Path(first.raw_path or "")
+        new_raw = Path(second.raw_path or "")
+        assert old_raw != new_raw
+        assert old_raw.read_bytes() == good
+        assert new_raw.read_bytes() == bad
 
 
 class TestWarningAggregation:
@@ -417,6 +450,27 @@ class TestWarningAggregation:
 
     def test_no_warnings_is_empty(self) -> None:
         assert aggregate_warnings([]) == []
+
+    def test_issue_code_suffix_is_grouped_by_kind(self) -> None:
+        # 実パーサーの出力形式（種類:...:銘柄コード）はコードを除いた種類でまとめる。
+        warnings = [
+            "missing_value_row:13010",
+            "missing_value_row:72030",
+            "missing_column:shares:sell_total:13010",
+            "missing_column:shares:sell_total:72030",
+            "missing_column:value:buy_total:13010",
+            "shares_total_mismatch:13010",
+        ]
+        aggregated = aggregate_warnings(warnings)
+        assert "missing_value_row: 2件（例: missing_value_row:13010）" in aggregated
+        assert (
+            "missing_column:shares:sell_total: 2件"
+            "（例: missing_column:shares:sell_total:13010）" in aggregated
+        )
+        # 単独の種類はそのまま残す
+        assert "missing_column:value:buy_total:13010" in aggregated
+        assert "shares_total_mismatch:13010" in aggregated
+        assert len(aggregated) == 4
 
 
 class TestIssueCountGuard:

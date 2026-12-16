@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .jpx_margin_fetcher import (
+    JpxMarginAvailabilityError,
     JpxMarginFetchError,
     JpxMarginFetcher,
     JpxMarginPdf,
@@ -21,6 +22,7 @@ from .service import (
 )
 
 __all__ = [
+    "JpxMarginAvailabilityError",
     "JpxMarginFetchError",
     "JpxMarginFetcher",
     "JpxMarginPdf",

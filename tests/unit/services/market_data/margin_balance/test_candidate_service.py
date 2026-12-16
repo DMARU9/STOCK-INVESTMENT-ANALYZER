@@ -204,6 +204,77 @@ class TestMissingDataIsExplicit:
         assert "base_margin_balance" in check.missing
         assert check.is_candidate is False
 
+    async def test_lookback_gap_is_explicit_when_accumulation_has_hole(self) -> None:
+        """蓄積に欠損日があると基準日が5営業日前からずれるため missing に明示する."""
+        # 株価日足は 1営業日抜けの無い営業日を返す想定（12/10 を含む）。
+        # 一方で信用残高には 12/10 が無いため、6番目の公表日は 5営業日前より古くなる。
+        balances = {
+            date(2026, 12, 7): {"13010": 1000},
+            date(2026, 12, 8): {"13010": 1000},
+            date(2026, 12, 9): {"13010": 1000},
+            date(2026, 12, 11): {"13010": 1000},
+            date(2026, 12, 14): {"13010": 1000},
+            date(2026, 12, 15): {"13010": 800},
+        }
+        service = _make_service(balances)
+
+        trading_days = [
+            date(2026, 12, 15),
+            date(2026, 12, 14),
+            date(2026, 12, 11),
+            date(2026, 12, 10),
+            date(2026, 12, 9),
+            date(2026, 12, 8),
+            date(2026, 12, 7),
+        ]
+
+        async def _trading_days_before(target_date, business_days):
+            return [d for d in trading_days if d < target_date]
+
+        service._trading_days_before = _trading_days_before  # type: ignore[method-assign]
+        report = await service.extract(as_of=AS_OF)
+        check = report.checks[0]
+        assert check.base_date is None
+        assert any(m.startswith("base_margin_balance:lookback_gap") for m in check.missing)
+        assert check.is_candidate is False
+        # ずれた比較（変化率）は行わない
+        assert check.buy_balance_change_pct is None
+
+    async def test_no_gap_when_base_date_matches_trading_days(self) -> None:
+        """欠損が無く基準日が株価営業日と一致すれば通常どおり比較する."""
+        service = _make_service()
+        trading_days = [
+            date(2026, 12, 15),
+            date(2026, 12, 14),
+            date(2026, 12, 11),
+            date(2026, 12, 10),
+            date(2026, 12, 9),
+            date(2026, 12, 8),
+        ]
+
+        async def _trading_days_before(target_date, business_days):
+            return [d for d in trading_days if d < target_date]
+
+        service._trading_days_before = _trading_days_before  # type: ignore[method-assign]
+        report = await service.extract(as_of=AS_OF)
+        check = report.checks[0]
+        assert check.base_date == date(2026, 12, 8)
+        assert check.missing == []
+        assert check.is_candidate is True
+
+    async def test_no_gap_check_when_stock_dates_unavailable(self) -> None:
+        """株価日足が無い場合は検算できず、従来どおり比較する（限界はコメントに明記）."""
+        service = _make_service()
+
+        async def _trading_days_before(target_date, business_days):
+            return []
+
+        service._trading_days_before = _trading_days_before  # type: ignore[method-assign]
+        report = await service.extract(as_of=AS_OF)
+        check = report.checks[0]
+        assert check.base_date == date(2026, 12, 8)
+        assert check.missing == []
+
     async def test_no_data_raises(self) -> None:
         service = _make_service({})
         with pytest.raises(ValueError):

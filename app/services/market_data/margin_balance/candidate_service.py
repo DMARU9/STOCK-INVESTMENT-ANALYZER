@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Dict, List, Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.market_data.margin_balance import BALANCE_TYPE_MARGIN_TOTAL
@@ -214,6 +214,33 @@ class MarginCandidateService:
             if len(published_dates) > LOOKBACK_BUSINESS_DAYS
             else None
         )
+        # 蓄積に欠損日があると「6番目に古い公表日」は暦上の5営業日前からずれる。
+        # ずれたまま比較すると変化率の意味が変わるため、基準日が期待どおりかを
+        # 既存の株価日付（Stocks1d の営業日）で検算し、ずれていれば基準日を
+        # 採らずに missing として明示する。
+        # 限界: 株価日足が無い銘柄・期間では検算できず、その場合は営業日を
+        # 信用残高の公表日だけから推定する（祝日等でずれる可能性は残る）。
+        lookback_gap: Optional[int] = None
+        if base_date is not None:
+            trading_days = await self._trading_days_before(target_date, LOOKBACK_BUSINESS_DAYS)
+            expected_date = (
+                trading_days[LOOKBACK_BUSINESS_DAYS - 1]
+                if len(trading_days) >= LOOKBACK_BUSINESS_DAYS
+                else None
+            )
+            if expected_date is not None and base_date != expected_date:
+                # 基準日が実際に何営業日前か（株価日付に無い日はその前後の営業日で数える）
+                actual = sum(1 for d in trading_days if d > base_date) + 1
+                lookback_gap = actual
+                logger.warning(
+                    "margin candidate: base_date %s is %d business days before %s "
+                    "(expected %d); marking missing",
+                    base_date,
+                    actual,
+                    target_date,
+                    LOOKBACK_BUSINESS_DAYS,
+                )
+                base_date = None
 
         current_rows = await self.margin_repo.list_on_date_asof(
             target_date, as_of=as_of_dt, balance_type=BALANCE_TYPE_MARGIN_TOTAL
@@ -239,9 +266,52 @@ class MarginCandidateService:
                     row.margin_buy_shares,
                     base_rows.get(row.sec_code),
                     as_of_dt,
+                    lookback_gap=lookback_gap,
                 )
             )
         return CandidateReport(as_of=as_of_dt, target_date=target_date, checks=checks)
+
+    async def _trading_days_before(
+        self, target_date: date, business_days: int
+    ) -> List[date]:
+        """株価日足に存在する対象日より前の営業日を新しい順に返します.
+
+        株価日足（``Stocks1d``）に存在する日付を営業日とみなします。祝日・
+        休場日は行が無いため自然に除かれます。株価データが無い場合は空リストを
+        返し、呼び出し側は判定を保留します。
+
+        Args:
+            target_date: 対象日（この日より前を数える）
+            business_days: 必要な営業日数の目安（取得範囲の決定に使う）
+
+        Returns:
+            List[date]: 対象日より前の営業日（新しい順）
+        """
+        from app.models.market_data.stock_price.stock_data import Stocks1d
+
+        # 祝日込みで余裕を取る: 営業日 n 日の遡りは概ね暦日 n*2 に収まる
+        since = target_date - timedelta(days=business_days * 2 + 10)
+        try:
+            result = await self.session.execute(
+                select(func.distinct(func.date(Stocks1d.timestamp)))
+                .where(
+                    Stocks1d.timestamp >= datetime.combine(since, datetime.min.time()),
+                    Stocks1d.timestamp < datetime.combine(target_date, datetime.min.time()),
+                )
+                .order_by(func.date(Stocks1d.timestamp).desc())
+            )
+        except Exception as exc:  # noqa: BLE001 - 検算不能でも抽出は続行する
+            logger.warning(
+                "margin candidate: trading-day lookup failed: %s", exc
+            )
+            return []
+        days: List[date] = []
+        for (raw,) in result.all():
+            if isinstance(raw, date):
+                days.append(raw)
+            elif raw is not None:
+                days.append(date.fromisoformat(str(raw)))
+        return days
 
     async def _check_issue(
         self,
@@ -252,13 +322,23 @@ class MarginCandidateService:
         buy_shares: int,
         base_buy_shares: Optional[int],
         as_of: datetime,
+        lookback_gap: Optional[int] = None,
     ) -> CandidateCheck:
-        """1銘柄分の判定を行います（DB は読むだけ）."""
+        """1銘柄分の判定を行います（DB は読むだけ）.
+
+        ``lookback_gap`` は蓄積欠損により基準日が期待する営業日数からずれた場合の
+        実際の営業日数です。ずれた比較は行わず ``missing`` に明示します。
+        """
         missing: List[str] = []
         code4 = _to_4digit(sec_code)
 
         change_pct: Optional[float] = None
-        if base_buy_shares is None:
+        if lookback_gap is not None:
+            missing.append(
+                f"base_margin_balance:lookback_gap(expected={LOOKBACK_BUSINESS_DAYS},"
+                f"actual={lookback_gap})"
+            )
+        elif base_buy_shares is None:
             missing.append("base_margin_balance")
         else:
             change_pct = _pct_change(float(buy_shares), float(base_buy_shares))

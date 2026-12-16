@@ -12,7 +12,7 @@
 - `batch_fetch_edinet_data.py` : EDINET データを取得するバッチ（`--start-date`/`--end-date` が必須）。ランナーは既定で前日を指定して呼び出します。
 - `batch_run_screening.py` : スクリーニング処理を実行するバッチ（ScreeningService を使用）。
 - `batch_dividend_yield_monitoring.py` / `batch_dividend_yield_history.py` : 配当利回り関連の監視・履歴処理バッチ。
-- `batch_fetch_margin_balance.py` : JPX の「銘柄別信用取引残高」（日次 PDF）を取得し、生 PDF を保存したうえで `margin_balance` / `margin_balance_document` に追記します。同一内容の再取得は冪等にスキップし、訂正・再公表は revision を上げた新行として残します。初回は `--force`（公表ページの全営業日）、通常は未蓄積の日付＋直近 `MARGIN_PENDING_DAYS` 営業日の再確認、`--status` で蓄積状況、`--date YYYY-MM-DD` で日付指定。403/429 が続くとバックオフ後に中止します（終了コード 2）。`pdftotext`（poppler-utils）が必要です。
+- `batch_fetch_margin_balance.py` : JPX の「銘柄別信用取引残高」（日次 PDF）を取得し、生 PDF を保存したうえで `margin_balance` / `margin_balance_document` に追記します。同一内容の再取得は冪等にスキップし、訂正・再公表は revision を上げた新行として残します。生 PDF は版別パスに保存し、解析に失敗した版も残します（旧版は上書きしません）。初回は `--force`（公表ページの全営業日）、通常は未蓄積の日付＋直近 `MARGIN_PENDING_DAYS` 営業日の再確認、`--status` で蓄積状況、`--date YYYY-MM-DD` で日付指定。明示指定日が公表ページに無い場合は異常終了します（終了コード 3）。403/429 が続くとバックオフ後に中止します（終了コード 2）。`pdftotext`（poppler-utils）が必要です。
 - `batch_extract_margin_candidates.py` : 蓄積した信用残高から「信用買い残が5営業日で -20% 以上減・株価 +3% 未満・本業黒字・下方修正なし・分割除外」の候補を読み取り専用で抽出して表示します（売買指示はしません）。既存データで判定できない項目は `missing` に欠損理由を出します。
 - `rotate_log.py` : cron バッチログのローテーション（50MB 超で gzip 退避、最新 7 世代保持）。cron 行の先頭で実行します（`python -m scripts.batch.rotate_log --log-file logs/cron_batch.log`）。cron の書き方は `docs/operations/oracle-reflect-runbook.md` の「cron ログのローテーション」を参照。
 
@@ -48,7 +48,7 @@ cd "F:\TAKUMI\GitHub\STOCK-INVESTMENT-ANALYZER"
 poetry run python -m scripts.batch.runner
 ```
 
-- Oracle（Linux）の cron は **runner 経由の1本だけ**を登録します。信用残高取得は runner の取得系ジョブに含まれるため、`batch_fetch_margin_balance` を単体で cron に登録しないでください（runner と併用すると同じ PDF を二重に取得します）。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
+- Oracle（Linux）の cron は **runner 経由の1本だけ**を登録します。信用残高取得は runner の取得系ジョブに含まれるため、`batch_fetch_margin_balance` を単体で cron に登録しないでください（runner と併用すると同じ PDF を二重に取得します）。**単体 cron の追加は禁止**です（runner 一本化。取得系・計算系とも runner から実行し、単体ジョブを cron に併設しません）。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
 ```cron
 # 毎日 06:00（JST 想定のホスト時刻）。ログは追記。
 0 6 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.runner >> logs/cron_batch.log 2>&1

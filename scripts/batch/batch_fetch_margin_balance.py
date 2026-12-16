@@ -19,6 +19,7 @@ JPX 公式の公表ページにある日次 PDF（``YYYYMMDD_mtall.pdf``）を�
 注意:
     - 取得間隔は最低1秒（MARGIN_MIN_INTERVAL_SECONDS）を守ります。
     - 403/429 が続いた場合はバックオフ後に中止します（終了コード 2）。
+    - 明示指定日が公表ページに無い等で取得できない場合は異常終了します（終了コード 3）。
     - 既存テーブルは変更せず、margin_balance / margin_balance_document への
       追記のみ行います（同一内容の再取得は冪等にスキップされます）。
 """
@@ -38,6 +39,7 @@ from app.repositories.market_data.margin_balance import (
     MarginBalanceRepository,
 )
 from app.services.data_synchronization.market_data.margin_balance import (
+    JpxMarginAvailabilityError,
     JpxMarginRateLimitError,
     MarginBalanceSyncService,
 )
@@ -49,6 +51,9 @@ logger = get_logger(__name__)
 
 #: 403/429 で中止した場合の終了コード
 EXIT_RATE_LIMITED = 2
+
+#: 公表ページに対象日が無い等で取得できない場合の終了コード（警告で正常終了しない）
+EXIT_UNAVAILABLE = 3
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -168,6 +173,11 @@ async def _run(args: argparse.Namespace) -> int:
             logger.error("JPX rate limited; stopping the batch: %s", exc)
             print(f"rate_limited: {exc}")
             return EXIT_RATE_LIMITED
+        except JpxMarginAvailabilityError as exc:
+            # 明示指定日が公表ページに無い等。警告で正常終了せず異常終了する。
+            logger.error("JPX margin PDF unavailable: %s", exc)
+            print(f"unavailable: {exc}")
+            return EXIT_UNAVAILABLE
 
         payload = summary.to_dict()
         if args.as_json:

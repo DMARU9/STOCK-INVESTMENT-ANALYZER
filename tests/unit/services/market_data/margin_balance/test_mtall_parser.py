@@ -173,6 +173,50 @@ class TestWarnings:
         result = parse_mtall_bbox_xml(xml)
         assert any(w.startswith("page1:duplicate_shares_row") for w in result.warnings)
 
+    def test_issue_level_warnings_are_merged_into_result(self) -> None:
+        # 株数行だけがあり金額行が無い銘柄 → 金額行欠落の警告が銘柄単位に付く。
+        # その警告が全体の result.warnings に合流していることを確認する。
+        row = [
+            (182, 193, "13010"),
+            (200, 226, "JP3257200000"),
+            (228, 236, "株数"),
+            (239, 247, "Shs."),
+            (278, 291, "100"),
+            (326, 332, "10"),
+            (389, 404, "200"),
+            (433, 446, "20"),
+            (496, 518, "50"),
+            (540, 559, "5"),
+            (581, 601, "50"),
+            (627, 642, "5"),
+            (662, 684, "150"),
+            (709, 725, "15"),
+            (744, 766, "50"),
+            (797, 808, "5"),
+        ]
+        result = parse_mtall_bbox_xml(_document(_page([(100, row)])))
+        merged = [w for w in result.warnings if w.startswith("missing_value_row")]
+        assert merged == ["missing_value_row:13010"]
+        # 行単位の warnings にも同じ内容が残る
+        assert "missing_value_row:13010" in result.issues[0].warnings
+
+    def test_issue_warning_includes_sec_code(self) -> None:
+        # missing_column の警告は集約時に銘柄コードを落とせるよう末尾へ付ける。
+        row = [
+            (182, 193, "13010"),
+            (200, 226, "JP3257200000"),
+            (228, 236, "株数"),
+            (239, 247, "Shs."),
+            # 合計（sell_total / buy_total）列を意図的に省く
+            (581, 601, "50"),
+            (627, 642, "5"),
+        ]
+        result = parse_mtall_bbox_xml(_document(_page([(100, row)])))
+        assert any(
+            w.startswith("missing_column:shares:") and w.endswith(":13010")
+            for w in result.warnings
+        )
+
 
 class TestExtractBboxXml:
     """pdftotext による実 PDF からの XML 抽出（環境に pdftotext がある場合）."""
