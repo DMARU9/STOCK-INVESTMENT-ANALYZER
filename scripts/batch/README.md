@@ -4,6 +4,7 @@
 
 概要
 - `runner.py` : デフォルトで登録されたバッチジョブを順次実行するランナー（`python -m scripts.batch.runner`）。ジョブ別のログを `log/` 配下に出力します（毎回上書き、先頭に実行時刻を出力）。
+  既定では取得系ジョブ（銘柄マスタ、株価日足・時間足、日経225、EDINET 日次取得）のみを実行し、計算系ジョブ（スクリーニング、レラティブストレングス計算）は実行しません。計算系も実行する場合は `--enable-compute-jobs` を指定します（関連する設定・テーブル・データは残しているため、フラグでいつでも再開できます）。
 
 主要スクリプト（簡易説明）
 - `batch_fetch_stock_master.py` : `/api/v1/stock-master/fetch` を TestClient 経由で呼び出して銘柄マスタを更新します。`--sample` オプションあり。
@@ -23,6 +24,7 @@
 poetry run python -m scripts.batch.runner
 poetry run python -m scripts.batch.runner --dry-run
 poetry run python -m scripts.batch.runner --stop-on-first-error
+poetry run python -m scripts.batch.runner --enable-compute-jobs
 
 # 単体ジョブを直接実行
 poetry run python -m scripts.batch.batch_fetch_stock_master

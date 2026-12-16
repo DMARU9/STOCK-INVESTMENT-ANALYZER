@@ -1,10 +1,16 @@
 """batch/runner.py
 
-日時バッチ用の簡易ランナー。以下のモジュールを順次 `python -m` で実行します:
+日時バッチ用の簡易ランナー。以下を順次実行します:
+
+取得系（常に実行）:
 - scripts.batch.batch_fetch_stock_master
 - scripts.batch.batch_fetch_stock_prices
+- scripts.batch.batch_fetch_nikkei225
 - scripts.batch.batch_fetch_edinet_data
+
+計算系（既定では実行しない。`--enable-compute-jobs` で有効化）:
 - scripts.batch.batch_run_screening
+- scripts.batch.batch_run_relative_strength
 
 スケジューラ（Windows タスクスケジューラや cron）からこのモジュールを呼び出してください。
 例: `poetry run python -m scripts.batch.runner`
@@ -20,11 +26,17 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Sequence
 
+#: 定時バッチの既定ジョブ（取得系のみ）。計算系ジョブは COMPUTE_JOBS に分離。
 JOBS: Sequence[str] = [
     "scripts.batch.batch_fetch_stock_master",
     "scripts.batch.batch_fetch_stock_prices",
     "scripts.batch.batch_fetch_nikkei225",
     "scripts.batch.batch_fetch_edinet_data",
+]
+
+#: 計算系ジョブ。既定では実行せず、--enable-compute-jobs 指定時のみ JOBS の後ろに追加する。
+#: 関連する設定・テーブル・データは残しているので、フラグでいつでも再開できる。
+COMPUTE_JOBS: Sequence[str] = [
     "scripts.batch.batch_run_screening",
     "scripts.batch.batch_run_relative_strength",
 ]
@@ -48,12 +60,15 @@ def pending_date_range(
 
 
 def run_job(
-    module: str, edinet_pending_days: int = EDINET_PENDING_DAYS_DEFAULT
+    module: str,
+    edinet_pending_days: int = EDINET_PENDING_DAYS_DEFAULT,
+    enable_compute_jobs: bool = False,
 ) -> tuple[int, bool]:
     """指定したモジュールを現在の Python 実行環境で `-m` 実行する。
 
     標準出力 / 標準エラーはログに出す。
-    戻り値はプロセスの終了コード。
+    `enable_compute_jobs` が False のとき、株価取得後に走る日別 RS 計算は実行しない。
+    戻り値は (プロセスの終了コード, 日別 RS 計算を実行したか)。
     """
     # 一部のバッチは複数回呼び出す（例: 日足と分足を別々に取得）
     # 特別扱い: batch_fetch_stock_prices は timeframe を変えて 1d と 1h を順次実行する
@@ -122,6 +137,14 @@ def run_job(
             days_to_trigger = int(m.group(1)) if m else 7
         except Exception:
             days_to_trigger = 7
+
+        # 計算系ジョブが無効なときは、株価取得後の日別 RS 計算を実行しない
+        if not enable_compute_jobs:
+            logging.info(
+                "Skipping RS calculation after stock prices fetch "
+                "(compute jobs disabled; use --enable-compute-jobs to run)"
+            )
+            return (rc_final, ran_relative_strength_dates)
 
         # stock_prices ジョブ実行後、対象日分の RS 計算を順次実行する
         try:
@@ -247,18 +270,29 @@ def main(argv: list[str] | None = None) -> int:
         nargs="*",
         help="実行するジョブのモジュール名一覧（デフォルトは組み込みジョブ）",
     )
+    parser.add_argument(
+        "--enable-compute-jobs",
+        action="store_true",
+        help="計算系ジョブ（スクリーニング・RS計算）を実行する。既定は取得系のみ実行",
+    )
     # stock_days は各バッチ内部の固定設定を利用するため、CLI 引数は不要
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
 
-    jobs = args.jobs if args.jobs else list(JOBS)
+    if args.jobs:
+        jobs = list(args.jobs)
+    else:
+        jobs = list(JOBS)
+        if args.enable_compute_jobs:
+            jobs += list(COMPUTE_JOBS)
 
     logging.info(
-        "Batch runner start. jobs=%s dry_run=%s stop_on_first_error=%s",
+        "Batch runner start. jobs=%s dry_run=%s stop_on_first_error=%s enable_compute_jobs=%s",
         jobs,
         args.dry_run,
         args.stop_on_first_error,
+        args.enable_compute_jobs,
     )
 
     relative_strength_run_by_stock_job = False
@@ -269,7 +303,11 @@ def main(argv: list[str] | None = None) -> int:
             logging.info("(dry-run) would run: %s", module)
             continue
 
-        rc, ran_rs_dates = run_job(module, args.edinet_pending_days)
+        rc, ran_rs_dates = run_job(
+            module,
+            args.edinet_pending_days,
+            enable_compute_jobs=args.enable_compute_jobs,
+        )
         if ran_rs_dates:
             relative_strength_run_by_stock_job = True
 
