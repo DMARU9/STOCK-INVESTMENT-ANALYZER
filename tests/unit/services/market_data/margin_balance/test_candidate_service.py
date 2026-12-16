@@ -178,15 +178,22 @@ class TestMissingDataIsExplicit:
         assert report.incomplete == [check]
 
     async def test_missing_earnings_is_reported(self) -> None:
-        service = _make_service(op_income=None, forecast_op=None, revision_down=None)
+        service = _make_service(op_income=None, forecast_op=None)
         report = await service.extract(as_of=AS_OF)
         check = report.checks[0]
         assert set(check.missing) >= {
             "operating_income",
             "forecast_operating_income",
-            "forecast_revision",
         }
         assert check.is_candidate is False
+
+    async def test_no_revision_record_is_not_missing(self) -> None:
+        """修正レコードが無い場合は欠損ではなく「下方修正なし」と扱う."""
+        service = _make_service(revision_down=False)
+        report = await service.extract(as_of=AS_OF)
+        check = report.checks[0]
+        assert "forecast_revision" not in check.missing
+        assert check.forecast_revision_down is False
 
     async def test_missing_base_balance_when_history_short(self) -> None:
         balances = {TODAY: {"13010": 800}}  # 5営業日分の履歴が無い

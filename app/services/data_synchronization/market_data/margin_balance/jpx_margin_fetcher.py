@@ -34,6 +34,9 @@ _MTALL_HREF_RE = re.compile(r'href="([^"]*?(\d{8})_mtall\.pdf)"')
 #: リンク行の「YYYY年M月D日申込分」ラベル
 _ROW_LABEL_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日申込分")
 
+#: 取得間隔の絶対下限（秒）。設定・引数でこれ未満を指定されても守ります。
+MIN_FETCH_INTERVAL_SECONDS = 1.0
+
 #: 既定のタイムアウト（秒）
 DEFAULT_TIMEOUT_SECONDS = 60.0
 #: 既定のリトライ回数（403/429・5xx・ネットワークエラー）
@@ -56,6 +59,16 @@ class JpxMarginRateLimitError(JpxMarginFetchError):
 
     default_message = "JPX margin balance fetch rate limited"
     default_error_code = "JPX_MARGIN_RATE_LIMITED"
+
+
+class JpxMarginAvailabilityError(JpxMarginFetchError):
+    """公表ページに日付が無い・指定日が無い等、取得前提が崩れている状態.
+
+    黙って0件成功にせず、呼び出し側（バッチ）を異常終了させるために使います。
+    """
+
+    default_message = "JPX margin balance PDF is unavailable"
+    default_error_code = "JPX_MARGIN_UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -87,11 +100,19 @@ class JpxMarginFetcher:
             index_url: 公表ページの URL
         """
         settings = get_settings()
-        self.min_interval = (
+        requested = (
             min_interval
             if min_interval is not None
             else float(settings.MARGIN_MIN_INTERVAL_SECONDS)
         )
+        # どの経路（設定・引数）から指定されても 1 秒未満では取得しない
+        if requested < MIN_FETCH_INTERVAL_SECONDS:
+            logger.warning(
+                "JPX margin fetch interval %.2fs is below the 1s minimum; using 1s",
+                requested,
+            )
+            requested = MIN_FETCH_INTERVAL_SECONDS
+        self.min_interval = requested
         self.timeout = timeout
         self.max_retries = max_retries
         self.backoff = backoff

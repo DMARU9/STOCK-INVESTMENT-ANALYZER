@@ -54,7 +54,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--as-of",
         type=datetime.fromisoformat,
         default=None,
-        help="時点整合の基準日時（ISO 形式。既定: 現在時刻）",
+        help="時点整合の基準日時（JST・naive の ISO 形式。既定: 現在時刻JST）",
     )
     parser.add_argument(
         "--sec-code",

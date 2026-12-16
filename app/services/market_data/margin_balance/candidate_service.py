@@ -4,13 +4,19 @@
 
 1. 信用買い残（合計株数）が直近5営業日で -20% 以上減少
 2. 株価の変化が +3% 未満（横ばい〜下落）
-3. 本業黒字（直近の営業利益が 0 超）・下方修正なし
-   （営業利益の予想修正が無い、または修正後 >= 修正前）
-4. 株式分割による見かけの減少を除外（分割発効日が判定期間内なら除外）
+3. 本業黒字（FY 固定ではなく、直近の決算短信スナップショットの営業利益が 0 超）
+   ・下方修正なし（時点 as-of で最新の営業利益の予想修正が無い、または
+   修正後 >= 修正前。「修正レコードが無い」は欠損ではなく下方修正なしと扱う）
+4. 株式分割による見かけの減少を除外（分割発効日が判定期間内なら除外。
+   分割データが無い場合も欠損にはせず、分割なしとして扱う）
 
-既存データ（株価・決算短信・予想修正・分割）で判定できない部分は
+既存データ（株価・決算短信・予想修正）で判定できない部分は
 ``missing`` に欠損理由を明示し、除外せず残します（判断を勝手に埋めない）。
+5営業日比較の基準日が欠損で取れない場合も ``base_margin_balance`` として
+明示します（静かに比較をずらしません）。
 すべて SELECT のみで、DB を書き換えません。
+
+時刻はすべて JST の naive datetime として扱います（既存テーブルの流儀）。
 """
 
 from __future__ import annotations
@@ -107,6 +113,13 @@ class CandidateReport:
         }
 
 
+def _now_jst_naive() -> datetime:
+    """現在時刻（JST・naive）を返します（既存コードの流儀に合わせる）."""
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
+
+
 def _to_4digit(sec_code: str) -> str:
     """JPX 5桁コード（13010）を既存テーブルの4桁コード（1301）に変換します.
 
@@ -151,32 +164,54 @@ class MarginCandidateService:
         """候補を抽出します（読み取り専用）.
 
         Args:
-            target_date: 判定基準日（未指定時は蓄積済みの最新日）
-            as_of: 時点整合の基準日時（未指定時は現在時刻。published_at <= as_of のみ使う）
+            target_date: 判定基準日（未指定時は as-of 時点で公表済みの最新日）
+            as_of: 時点整合の基準日時（JST・naive。未指定時は現在時刻JST。
+                published_at <= as_of のみ使う）
             sec_codes: 対象銘柄の絞り込み（未指定時は全銘柄）
 
         Returns:
             CandidateReport: 判定結果一覧
 
         Raises:
-            ValueError: 蓄積データが無く target_date も指定されない場合
+            ValueError: 蓄積データが無い、または as_of 時点で未公表の
+                target_date が指定された場合
         """
-        as_of_dt = as_of or datetime.now()
+        as_of_dt = as_of or _now_jst_naive()
         if target_date is None:
             dates = await self.margin_repo.distinct_target_dates(limit=1)
             if not dates:
                 raise ValueError("no margin balance data stored")
             target_date = dates[0]
+            # as-of で未公表の日付は選ばない（公表済みの最新日に遡る）
+            published = await self.margin_repo.list_on_date_asof(
+                target_date, as_of=as_of_dt, balance_type=BALANCE_TYPE_MARGIN_TOTAL
+            )
+            if not published:
+                asof_dates = [
+                    d
+                    for d in await self.margin_repo.distinct_target_dates()
+                    if await self.margin_repo.list_on_date_asof(
+                        d, as_of=as_of_dt, balance_type=BALANCE_TYPE_MARGIN_TOTAL
+                    )
+                ]
+                if not asof_dates:
+                    raise ValueError(f"no margin balance data published as of {as_of_dt}")
+                target_date = max(asof_dates)
 
-        # 5営業日前の基準日: 対象日以前で target_date から数えて6番目に古い日付
-        history_dates = [
-            d
-            for d in await self.margin_repo.distinct_target_dates()
-            if d <= target_date
-        ]
+        # 5営業日前の基準日: as-of 時点で公表済みの、対象日以前で数えて6番目に古い日付。
+        # 未公表の日付を数えると比較がずれるため、蓄積日付からではなく
+        # as-of で実際に残高が取れる日付から選ぶ。
+        published_dates = []
+        for d in await self.margin_repo.distinct_target_dates():
+            if d > target_date:
+                continue
+            if await self.margin_repo.list_on_date_asof(
+                d, as_of=as_of_dt, balance_type=BALANCE_TYPE_MARGIN_TOTAL
+            ):
+                published_dates.append(d)
         base_date: Optional[date] = (
-            history_dates[LOOKBACK_BUSINESS_DAYS]
-            if len(history_dates) > LOOKBACK_BUSINESS_DAYS
+            published_dates[LOOKBACK_BUSINESS_DAYS]
+            if len(published_dates) > LOOKBACK_BUSINESS_DAYS
             else None
         )
 
@@ -241,12 +276,11 @@ class MarginCandidateService:
             missing.append("operating_income")
         if forecast_op is None:
             missing.append("forecast_operating_income")
-        if revision_down is None:
-            missing.append("forecast_revision")
+        # revision_down の None は「修正レコードが無い」＝下方修正なしと扱う
+        # （株式分割の扱いと統一）。欠損にはしない。
 
         split = await self._split_check(code4, base_date, target_date)
-        if split is None:
-            missing.append("stock_split")
+        # split の None は「分割データが無い」＝分割なしとして扱う（欠損にしない）。
 
         excluded_reason: Optional[str] = None
         if split:
@@ -333,9 +367,15 @@ class MarginCandidateService:
     async def _earnings_check(
         self, code4: str, as_of: datetime
     ) -> tuple[Optional[int], Optional[int], Optional[bool]]:
-        """本業黒字と下方修正の有無を判定します（データが無ければ None）."""
-        from app.repositories.market_data.disclosure.earnings_summary_snapshot_repository import (
-            EarningsSummarySnapshotRepository,
+        """本業黒字と下方修正の有無を判定します（データが無ければ None）.
+
+        営業利益は FY 固定ではなく、as-of 時点で知り得る最新の決算短信
+        スナップショット（四半期を問わず disclosed_at が最大のもの）から取ります。
+        下方修正は as-of 時点で最新の営業利益の予想修正で判定し、
+        修正レコードが無い場合は False（下方修正なし）を返します。
+        """
+        from app.models.market_data.disclosure.earnings_summary_snapshot import (
+            EarningsSummarySnapshot,
         )
         from app.repositories.market_data.disclosure.forecast_revision_repository import (
             ForecastRevisionRepository,
@@ -344,21 +384,29 @@ class MarginCandidateService:
         op_income: Optional[int] = None
         forecast_op: Optional[int] = None
         try:
-            earnings_repo = EarningsSummarySnapshotRepository(self.session)
-            snapshot = await earnings_repo.get_asof(
-                code4, consolidated=True, quarter="FY", as_of=as_of
-            )
-            if snapshot is None:
-                snapshot = await earnings_repo.get_asof(
-                    code4, consolidated=False, quarter="FY", as_of=as_of
+            # 連結優先。直近短信（四半期不問）の disclosed_at 最大を取る。
+            stmt = (
+                select(EarningsSummarySnapshot)
+                .where(
+                    EarningsSummarySnapshot.sec_code == code4,
+                    EarningsSummarySnapshot.disclosed_at <= as_of,
                 )
+                .order_by(
+                    EarningsSummarySnapshot.consolidated.desc(),
+                    EarningsSummarySnapshot.disclosed_at.desc(),
+                )
+                .limit(1)
+            )
+            result = await self.session.execute(stmt)
+            snapshot = result.scalar_one_or_none()
             if snapshot is not None:
                 op_income = snapshot.operating_income
                 forecast_op = snapshot.forecast_operating_income
         except Exception as exc:  # noqa: BLE001 - 欠損は明示して続行
             logger.warning("margin candidate: earnings lookup failed for %s: %s", code4, exc)
 
-        revision_down: Optional[bool] = None
+        # 修正レコードが無い場合は欠損ではなく「下方修正なし」（分割の扱いと統一）
+        revision_down: Optional[bool] = False
         try:
             revision_repo = ForecastRevisionRepository(self.session)
             revision = await revision_repo.get_asof(

@@ -48,13 +48,13 @@ cd "F:\TAKUMI\GitHub\STOCK-INVESTMENT-ANALYZER"
 poetry run python -m scripts.batch.runner
 ```
 
-- Oracle（Linux）の cron 例。既存の日次バッチに続けて信用残高を取得します。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
+- Oracle（Linux）の cron は **runner 経由の1本だけ**を登録します。信用残高取得は runner の取得系ジョブに含まれるため、`batch_fetch_margin_balance` を単体で cron に登録しないでください（runner と併用すると同じ PDF を二重に取得します）。有効化は運用者が `crontab -e` で行います（リポジトリには crontab を置きません）。
 ```cron
-# 毎日 06:00（JST 想定のホスト時刻）。ログは追記し、失敗時は終了コード 2 で止まる。
-0 6 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.batch_fetch_margin_balance >> logs/cron_batch.log 2>&1
+# 毎日 06:00（JST 想定のホスト時刻）。ログは追記。
+0 6 * * * cd $HOME/STOCK-INVESTMENT-ANALYZER && mkdir -p logs && .venv/bin/python -m scripts.batch.rotate_log --log-file logs/cron_batch.log >> logs/rotate.log 2>&1; .venv/bin/python -m scripts.batch.runner >> logs/cron_batch.log 2>&1
 ```
   `rotate_log` は失敗してもバッチ本体を止めないよう `;` で繋ぎます（ローテーションの記録は `logs/rotate.log` へ）。
-  信用残高は JPX が翌営業日夕方に公表するため、毎回直近5営業日を再確認する追いつき方式です（内容が同じなら冪等にスキップ）。403/429 が続くとバックオフ後に中止します。
+  信用残高は JPX が翌営業日夕方に公表するため、runner 内の取得ジョブが毎回直近5営業日を再確認する追いつき方式です（内容が同じなら冪等にスキップ）。403/429 が続くとバックオフ後に中止します。取得間隔は経路によらず最低1秒です。
 
 運用上の注意（短く）
 - バッチは冪等性を意識してください（再実行で重複登録しないこと）。

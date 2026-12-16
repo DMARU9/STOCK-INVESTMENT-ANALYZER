@@ -6,7 +6,12 @@
 - 初回は「取れる5営業日分を全部取る」ため、公表ページ上の全日付を対象にします。
 - 日次バッチでは ``pending_days`` 分の直近日付を毎回再確認します
   （遅延公表・差し替えの追従。SHA256 が同じならスキップされます）。
+- 公表ページから日付が1件も取れない場合、明示指定日が公表ページに無い場合は
+  ``JpxMarginAvailabilityError`` を送出して異常終了します
+  （黙って0件成功にしません。ページ構造の変化・指定ミスを可視化するため）。
 - 403/429 が続いた場合は ``JpxMarginRateLimitError`` を送出して中止します。
+
+基準日（today）は JST の日付です。
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from typing import List, Optional, Sequence
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.data_synchronization.market_data.margin_balance.jpx_margin_fetcher import (
+    JpxMarginAvailabilityError,
     JpxMarginFetcher,
     JpxMarginPdf,
     JpxMarginRateLimitError,
@@ -31,6 +37,17 @@ from app.utils.config import get_settings
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def _today_jst() -> date:
+    """現在日付（JST）を返します.
+
+    JPX の対象日は JST の申込日基準のため、サーバーのタイムゾーンに
+    左右されないよう JST で判定します（UTC の深夜帯で前日扱いにならない）。
+    """
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("Asia/Tokyo")).date()
 
 
 @dataclass
@@ -78,6 +95,11 @@ class MarginSyncSummary:
                 }
                 for r in self.failed
             ],
+            "warnings": [
+                {"target_date": r.target_date.isoformat(), "warnings": r.warnings}
+                for r in self.results
+                if r.warnings
+            ],
         }
 
 
@@ -103,7 +125,7 @@ def select_target_dates(
     Returns:
         list[date]: 昇順の対象日
     """
-    current = today or datetime.now().date()
+    current = today or _today_jst()
     existing_set = set(existing)
     candidates = sorted(d for d in available if d < current)
     if not candidates:
@@ -165,15 +187,30 @@ class MarginBalanceSyncService:
 
         Raises:
             JpxMarginRateLimitError: 403/429 が続いた場合（バッチを止める）
+            JpxMarginAvailabilityError: 公表ページから日付が1件も取れない、
+                または明示指定日が公表ページに無い場合（黙って成功にしない）
         """
         available_map = await self.fetcher.list_available()
         summary = MarginSyncSummary(available_dates=sorted(available_map))
 
+        if not available_map:
+            raise JpxMarginAvailabilityError(
+                message=(
+                    "no daily PDF dates found on JPX index page; "
+                    "the page layout may have changed"
+                )
+            )
+
         if dates is not None:
-            targets = sorted(d for d in dates if d in available_map)
-            missing = [d for d in dates if d not in available_map]
-            for d in missing:
-                logger.warning("margin_balance: %s is not available on JPX page", d)
+            missing = sorted(d for d in dates if d not in available_map)
+            if missing:
+                raise JpxMarginAvailabilityError(
+                    message=(
+                        f"requested date(s) not available on JPX page: {missing}; "
+                        f"available: {summary.available_dates}"
+                    )
+                )
+            targets = sorted(set(dates))
         else:
             existing = await self.document_repo.list_target_dates()
             if force:
