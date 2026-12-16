@@ -8,10 +8,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import aiohttp
 from aiohttp import ClientResponseError
 from lxml import etree
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +27,123 @@ from app.services.data_synchronization.market_data.edinet.download_service impor
 )
 
 logger = logging.getLogger(__name__)
+
+# 書類単位で完結するエラーのマーカー。failed_documents_details の
+# `error_category` に入れ、連続失敗カウントから除外された理由を分かる形で残す。
+_DOCUMENT_ERROR_CATEGORY = "document_error"
+
+
+def _safe_error_str(exc: BaseException) -> str:
+    """例外を安全に文字列化する.
+
+    ClientResponseError は request_info が欠けると str() が失敗するため
+    （テストのスタブ等）、失敗時は型名と status で代替する。
+    """
+    try:
+        return str(exc)
+    except Exception:
+        status = getattr(exc, "status", None)
+        if status is not None:
+            return f"{type(exc).__name__}(status={status})"
+        return type(exc).__name__
+
+
+def _is_document_error(exc: BaseException) -> bool:
+    """書類単位で完結するエラーかどうかを判定する.
+
+    壊れた書類（XML構文エラー、壊れたZIP、XBRL不在等）はその書類だけを
+    スキップすればよく、全体障害ではないため連続失敗に数えない。
+    403/429・接続障害・タイムアウト・5xx は全体障害として除外しない。
+
+    判定は例外型を優先し、型では判別できない場合だけメッセージで補う。
+    メッセージ判定は全体障害の例外（接続障害・ClientResponseError 等）を
+    優先して除外しないため、誤って継続側に倒れることはない。
+    """
+    # 全体障害を最優先で除外する（これらは書類エラーにしない）
+    if isinstance(exc, ClientResponseError):
+        return False
+    if isinstance(exc, aiohttp.ClientConnectionError):
+        return False
+    if isinstance(exc, aiohttp.ClientPayloadError):
+        return False
+    if isinstance(exc, TimeoutError):
+        return False
+    if isinstance(exc, ConnectionError):
+        return False
+
+    # 書類単位で完結する例外型
+    if isinstance(exc, etree.XMLSyntaxError):
+        return True
+    if isinstance(exc, etree.ParseError):
+        return True
+    if isinstance(exc, etree.DocumentInvalid):
+        return True
+    if isinstance(exc, zipfile.BadZipFile):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        # ZIP内にXBRL本体が見つからないケース（download_service が送出する）。
+        # ただしディスク上のファイル消失も同型だが、その場合も当該書類の
+        # スキップで足りるため書類エラーとして扱ってよい。
+        return True
+
+    # 型で判別できない書類由来エラーをメッセージで補う。
+    # lxml の header.htm 構文エラーは XMLSyntaxError として来るのが通常だが、
+    # 既存経路では RuntimeError(str(e)) に変換される場合があるため拾う。
+    # ただし "parser error for doc ..." は SAVEPOINT 経路でもセーバ失敗を
+    # 包むため、これ単体では書類エラーとしない（内側の文言で判定する）。
+    message = str(exc)
+    lowered = message.lower()
+    if "xmlsyntaxerror" in lowered or "xml syntax" in lowered:
+        return True
+    # zipfile.BadZipFile は型で拾えるため通常ここには来ないが、
+    # RuntimeError 化された経路に備えてメッセージでも拾う。
+    if isinstance(exc, RuntimeError) and (
+        "file is not a zip file" in lowered or "bad zip" in lowered
+    ):
+        return True
+    if _is_document_error_from_text(message):
+        return True
+    return False
+
+
+def _is_forbidden_response(exc: BaseException) -> bool:
+    """403/429 の即時停止対象かどうかを判定する."""
+    return isinstance(exc, ClientResponseError) and exc.status in (403, 429)
+
+
+def _is_document_error_from_text(text: str) -> bool:
+    """エラーメッセージ文字列だけで書類エラーを判定する（results の error 用）.
+
+    `process_document` の results に入る error は文字列化済みのため、
+    例外型ではなくメッセージで判定する必要がある。全体障害を示す
+    文字列（接続エラー等）は書類エラーにしない。
+    """
+    lowered = text.lower()
+    # 全体障害を示す語があれば書類エラーにしない
+    if (
+        "clientconnectorerror" in lowered
+        or "clientconnectionerror" in lowered
+        or "connection refused" in lowered
+        or "cannot connect" in lowered
+        or "timed out" in lowered
+        or "timeout" in lowered
+    ):
+        return False
+    # "parser error for doc ..." はセーバ失敗も包むため、内側の文言で判定する。
+    # 内側が書類由来（XML構文エラー等）でなければ書類エラーにしない。
+    if "xmlsyntaxerror" in lowered or "xml syntax" in lowered:
+        return True
+    if "file is not a zip file" in lowered or "bad zip" in lowered:
+        return True
+    if "premature end of data" in lowered:
+        return True
+    if "start tag expected" in lowered:
+        return True
+    if "document is empty" in lowered:
+        return True
+    if "no such file" in lowered and "xbrl" in lowered:
+        return True
+    return False
 
 
 class EdinetAggregateUpdateService:
@@ -625,30 +744,35 @@ class EdinetAggregateUpdateService:
                 prepare_error = prepared.get("_prepare_error")
                 if prepare_error is not None:
                     logger.exception(
-                        "Failed to process doc_id=%s: %s", doc_id, prepare_error
+                        "Failed to process doc_id=%s: %s",
+                        doc_id,
+                        _safe_error_str(prepare_error),
                     )
                     failed_docs += 1
-                    failed_docs_details.append(
-                        {
-                            "doc_id": doc_id,
-                            "error": str(prepare_error),
-                            "error_type": type(prepare_error).__name__,
-                        }
-                    )
-                    consecutive_failures += 1
+                    _is_doc_error = _is_document_error(prepare_error)
+                    _detail: dict[str, Any] = {
+                        "doc_id": doc_id,
+                        "error": _safe_error_str(prepare_error),
+                        "error_type": type(prepare_error).__name__,
+                    }
+                    if _is_doc_error:
+                        _detail["error_category"] = _DOCUMENT_ERROR_CATEGORY
+                    failed_docs_details.append(_detail)
+                    # 書類単位で完結するエラー（壊れたXML等）は連続失敗に数えず
+                    # スキップする。失敗集計とログには残す。
+                    if not _is_doc_error:
+                        consecutive_failures += 1
                     # 403/429（アクセス拒否・レート制限）は件数によらず即時全体停止する。
                     # 逐次処理でも連続失敗で止まる仕組みは維持するが、並列時は
                     # 同時実行中の他のリクエストが同じエラーを返し続ける前に止める。
-                    if isinstance(prepare_error, ClientResponseError) and prepare_error.status in (
-                        403,
-                        429,
-                    ):
+                    if _is_forbidden_response(prepare_error):
+                        assert isinstance(prepare_error, ClientResponseError)
                         aborted = True
                         logger.error(
                             "EDINET batch aborted immediately on HTTP %s (doc_id=%s): %s",
                             prepare_error.status,
                             doc_id,
-                            prepare_error,
+                            _safe_error_str(prepare_error),
                         )
                         await _cancel_remaining()
                         break
@@ -657,7 +781,7 @@ class EdinetAggregateUpdateService:
                         logger.error(
                             "EDINET batch aborted after %d consecutive failures: %s",
                             consecutive_failures,
-                            prepare_error,
+                            _safe_error_str(prepare_error),
                         )
                         await _cancel_remaining()
                         break
@@ -685,14 +809,17 @@ class EdinetAggregateUpdateService:
                             e,
                         )
                         failed_docs += 1
-                        failed_docs_details.append(
-                            {
-                                "doc_id": doc_id,
-                                "error": str(e),
-                                "error_type": type(e).__name__,
-                            }
-                        )
-                        consecutive_failures += 1
+                        _is_doc_error = _is_document_error(e)
+                        _detail = {
+                            "doc_id": doc_id,
+                            "error": str(e),
+                            "error_type": type(e).__name__,
+                        }
+                        if _is_doc_error:
+                            _detail["error_category"] = _DOCUMENT_ERROR_CATEGORY
+                        failed_docs_details.append(_detail)
+                        if not _is_doc_error:
+                            consecutive_failures += 1
                         if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
                             aborted = True
                             logger.error(
@@ -723,14 +850,17 @@ class EdinetAggregateUpdateService:
                             e,
                         )
                         failed_docs += 1
-                        failed_docs_details.append(
-                            {
-                                "doc_id": doc_id,
-                                "error": str(e),
-                                "error_type": type(e).__name__,
-                            }
-                        )
-                        consecutive_failures += 1
+                        _is_doc_error = _is_document_error(e)
+                        _detail = {
+                            "doc_id": doc_id,
+                            "error": str(e),
+                            "error_type": type(e).__name__,
+                        }
+                        if _is_doc_error:
+                            _detail["error_category"] = _DOCUMENT_ERROR_CATEGORY
+                        failed_docs_details.append(_detail)
+                        if not _is_doc_error:
+                            consecutive_failures += 1
                         if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
                             aborted = True
                             logger.error(
@@ -763,19 +893,28 @@ class EdinetAggregateUpdateService:
                 # エラーはここで判定する（本番経路は非原子でも下の分岐で判定する）
                 _already_saved = summary.pop("_already_saved", False)
                 if _already_saved and not transaction_atomic:
-                    _has_error = any(
-                        r.get("status") == "error" for r in summary.get("results", [])
-                    )
-                    if _has_error:
-                        consecutive_failures += 1
-                        failed_docs += 1
-                        failed_docs_details.append(
-                            {
-                                "doc_id": doc_id,
-                                "error": "parser/saver error",
-                                "error_type": "RuntimeError",
-                            }
+                    _error_results = [
+                        r for r in summary.get("results", []) if r.get("status") == "error"
+                    ]
+                    if _error_results:
+                        _is_doc_error = any(
+                            _is_document_error(
+                                RuntimeError(str(r.get("error", "")))
+                            )
+                            or _is_document_error_from_text(str(r.get("error", "")))
+                            for r in _error_results
                         )
+                        if not _is_doc_error:
+                            consecutive_failures += 1
+                        failed_docs += 1
+                        _detail = {
+                            "doc_id": doc_id,
+                            "error": "parser/saver error",
+                            "error_type": "RuntimeError",
+                        }
+                        if _is_doc_error:
+                            _detail["error_category"] = _DOCUMENT_ERROR_CATEGORY
+                        failed_docs_details.append(_detail)
                         if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
                             aborted = True
                             logger.error(
@@ -789,19 +928,28 @@ class EdinetAggregateUpdateService:
                 elif transaction_atomic:
                     consecutive_failures = 0
                 else:
-                    doc_failed = any(
-                        r.get("status") == "error" for r in summary.get("results", [])
-                    )
-                    if doc_failed:
-                        consecutive_failures += 1
-                        failed_docs += 1
-                        failed_docs_details.append(
-                            {
-                                "doc_id": doc_id,
-                                "error": "parser/saver error",
-                                "error_type": "RuntimeError",
-                            }
+                    _error_results = [
+                        r for r in summary.get("results", []) if r.get("status") == "error"
+                    ]
+                    if _error_results:
+                        _is_doc_error = any(
+                            _is_document_error(
+                                RuntimeError(str(r.get("error", "")))
+                            )
+                            or _is_document_error_from_text(str(r.get("error", "")))
+                            for r in _error_results
                         )
+                        if not _is_doc_error:
+                            consecutive_failures += 1
+                        failed_docs += 1
+                        _detail = {
+                            "doc_id": doc_id,
+                            "error": "parser/saver error",
+                            "error_type": "RuntimeError",
+                        }
+                        if _is_doc_error:
+                            _detail["error_category"] = _DOCUMENT_ERROR_CATEGORY
+                        failed_docs_details.append(_detail)
                         if _abort_threshold > 0 and consecutive_failures >= _abort_threshold:
                             aborted = True
                             logger.error(
