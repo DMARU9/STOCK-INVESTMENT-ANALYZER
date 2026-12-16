@@ -32,6 +32,8 @@ JOBS: Sequence[str] = [
     "scripts.batch.batch_fetch_stock_prices",
     "scripts.batch.batch_fetch_nikkei225",
     "scripts.batch.batch_fetch_edinet_data",
+    # JPX 銘柄別信用取引残高（日次）。直近5営業日を毎回再確認する追いつき方式。
+    "scripts.batch.batch_fetch_margin_balance",
 ]
 
 #: 計算系ジョブ。既定では実行せず、--enable-compute-jobs 指定時のみ JOBS の後ろに追加する。

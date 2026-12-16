@@ -11,6 +11,7 @@ from .edinet import (
     EdinetStockDividend,
     StockSplit,
 )
+from .margin_balance import MarginBalance, MarginBalanceDocument
 from .nikkei225 import Nikkei2251d
 from .relative_strength import RelativeStrength
 from .stock_master import (
@@ -31,6 +32,8 @@ __all__ = [
     "DisclosureEvent",
     "EarningsSummarySnapshot",
     "DividendYieldHistory",
+    "MarginBalance",
+    "MarginBalanceDocument",
     "Nikkei2251d",
     "RelativeStrength",
     "EdinetCashFlowStatement",

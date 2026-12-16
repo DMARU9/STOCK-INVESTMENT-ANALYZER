@@ -14,6 +14,7 @@ FETCH_JOBS = [
     "scripts.batch.batch_fetch_stock_prices",
     "scripts.batch.batch_fetch_nikkei225",
     "scripts.batch.batch_fetch_edinet_data",
+    "scripts.batch.batch_fetch_margin_balance",
 ]
 COMPUTE_JOBS = [
     "scripts.batch.batch_run_screening",

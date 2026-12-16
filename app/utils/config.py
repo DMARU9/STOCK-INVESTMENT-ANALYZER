@@ -253,6 +253,21 @@ class Settings(BaseSettings):
         0.5, description="Minimum interval between buyback PDF fetches in seconds"
     )
 
+    # 銘柄別信用取引残高（JPX PDF）設定
+    # 生 PDF の保存先
+    MARGIN_BALANCE_RAW_DIR: str = Field(
+        default="data/margin_balance_raw",
+        description="Directory to store raw JPX margin balance PDFs",
+    )
+    # JPX への取得間隔の最小値（秒）。負荷を抑えるため最低 1 秒。
+    MARGIN_MIN_INTERVAL_SECONDS: float = Field(
+        1.0, description="Minimum interval between JPX margin balance fetches in seconds"
+    )
+    # 公表済みの日付を何営業日分まで再確認するか（遅延公表・差し替え対策）
+    MARGIN_PENDING_DAYS: int = Field(
+        5, description="Number of business days to re-check published margin balance PDFs"
+    )
+
     # バッチ処理設定
     batch: BatchProcessingSettings = Field(default_factory=BatchProcessingSettings)
 
