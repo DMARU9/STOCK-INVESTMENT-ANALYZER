@@ -793,15 +793,27 @@ class EdinetAggregateUpdateService:
                 if _seq_saved and transaction_atomic:
                     # 逐次+原子: SAVEPOINT で囲み、結果にエラーがあれば
                     # 従来どおり失敗として集計する（processed には数えない）
+                    # 全エラーが書類エラーのときだけ連続失敗から除外し、
+                    # 全体障害が混ざれば従来どおり数える（順序に依存しない）。
                     assert session is not None
                     try:
                         async with session.begin_nested():
                             summary = prepared
-                            for r in summary.get("results", []):
-                                if r.get("status") == "error":
-                                    raise RuntimeError(
-                                        f"parser error for doc {doc_id}: {r.get('error')}"
-                                    )
+                            _errs = [
+                                str(r.get("error"))
+                                for r in summary.get("results", [])
+                                if r.get("status") == "error"
+                            ]
+                            _has_global = any(
+                                not _is_document_error_from_text(t) for t in _errs
+                            )
+                            for _t in _errs:
+                                if _has_global and not _is_document_error_from_text(_t):
+                                    raise RuntimeError(f"parser error for doc {doc_id}: {_t}")
+                            if _errs:
+                                raise RuntimeError(
+                                    f"parser error for doc {doc_id}: {_errs[0]}"
+                                )
                     except Exception as e:
                         logger.exception(
                             "Document processing failed and rolled back to savepoint doc_id=%s: %s",
@@ -838,11 +850,21 @@ class EdinetAggregateUpdateService:
                     try:
                         async with session.begin_nested():
                             summary = await self._save_prepared(prepared)
-                            for r in summary.get("results", []):
-                                if r.get("status") == "error":
-                                    raise RuntimeError(
-                                        f"parser error for doc {doc_id}: {r.get('error')}"
-                                    )
+                            _errs = [
+                                str(r.get("error"))
+                                for r in summary.get("results", [])
+                                if r.get("status") == "error"
+                            ]
+                            _has_global = any(
+                                not _is_document_error_from_text(t) for t in _errs
+                            )
+                            for _t in _errs:
+                                if _has_global and not _is_document_error_from_text(_t):
+                                    raise RuntimeError(f"parser error for doc {doc_id}: {_t}")
+                            if _errs:
+                                raise RuntimeError(
+                                    f"parser error for doc {doc_id}: {_errs[0]}"
+                                )
                     except Exception as e:
                         logger.exception(
                             "Document processing failed and rolled back to savepoint doc_id=%s: %s",
@@ -891,13 +913,16 @@ class EdinetAggregateUpdateService:
 
                 # スタブ互換（_prepare で短絡した保存済み結果）で非原子の場合、
                 # エラーはここで判定する（本番経路は非原子でも下の分岐で判定する）
+                # 書類エラー除外は「全エラーが書類エラーのときだけ」行う。
+                # 全体障害（セーバ失敗等）が1件でも混ざれば書類だけに数えず、
+                # 連続失敗に数えて従来どおり早期中止できるようにする。
                 _already_saved = summary.pop("_already_saved", False)
                 if _already_saved and not transaction_atomic:
                     _error_results = [
                         r for r in summary.get("results", []) if r.get("status") == "error"
                     ]
                     if _error_results:
-                        _is_doc_error = any(
+                        _is_doc_error = all(
                             _is_document_error(
                                 RuntimeError(str(r.get("error", "")))
                             )
@@ -932,7 +957,7 @@ class EdinetAggregateUpdateService:
                         r for r in summary.get("results", []) if r.get("status") == "error"
                     ]
                     if _error_results:
-                        _is_doc_error = any(
+                        _is_doc_error = all(
                             _is_document_error(
                                 RuntimeError(str(r.get("error", "")))
                             )

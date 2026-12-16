@@ -476,5 +476,91 @@ async def test_sequential_parser_xml_error_text_continues(tmp_path: Path) -> Non
     assert len(download.downloaded) == 8
 
 
+@pytest.mark.asyncio
+async def test_mixed_document_and_global_errors_still_aborts(tmp_path: Path) -> None:
+    """混在ケース: 書類エラーと全体障害が同居すれば全体障害側で数えて停止する.
+
+    検証で見つかった弱点の回帰防止:
+    - 非原子 results に「XML構文エラー＋セーバ失敗」が混ざる書類が連続する
+    - 順序を入れ替えても（全体障害が後ろ／前）同じく停止する
+    - 1書類に複数ペア（書類エラー用＋恒常失敗用）が同居しても停止する
+    書類エラー単独のときだけ除外し、全体障害が1件でも混ざれば
+    連続失敗に数えること（安全装置を弱めないこと）を検証する。
+    """
+    p = tmp_path / "s.xbrl"
+    p.write_bytes(b"<root><d>1</d></root>")
+    docs = [_doc(f"DOC{i}") for i in range(1, 11)]
+
+    def xml_parser(root: Any, *args: Any) -> dict[str, Any]:
+        raise _real_xml_syntax_error()
+
+    async def failing_saver(data: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("saver boom")
+
+    async def ok_saver(data: dict[str, Any]) -> dict[str, Any]:
+        return {"saved": True}
+
+    # ペア順序「書類エラー → 全体障害」の両パターンを順に検証する
+    for pairs in (
+        [(xml_parser, _Converter(), ok_saver), (_parser, _Converter(), failing_saver)],
+        [(_parser, _Converter(), failing_saver), (xml_parser, _Converter(), ok_saver)],
+    ):
+        download = _ParallelDownloadService(p, docs)
+        svc = EdinetAggregateUpdateService(
+            download_service=download,  # type: ignore[arg-type]
+            parser_saver_pairs=pairs,
+            max_workers=1,
+        )
+        summary = await svc.process_date_range(
+            start_date=date(2025, 6, 20),
+            end_date=date(2025, 6, 20),
+            transaction_atomic=False,
+        )
+        assert summary["status"] == "failed", f"pairs order={pairs!r} summary={summary}"
+        assert summary.get("aborted") is True
+        assert summary["failed_documents"] == 5
+        assert summary.get("consecutive_failures") == 5
+        assert len(download.downloaded) == 5
+
+
+@pytest.mark.asyncio
+async def test_mixed_errors_atomic_still_aborts(tmp_path: Path) -> None:
+    """逐次・原子の混在ケースでも全体障害側で数えて停止する（順序非依存）."""
+    p = tmp_path / "s.xbrl"
+    p.write_bytes(b"<root><d>1</d></root>")
+    docs = [_doc(f"DOC{i}") for i in range(1, 11)]
+
+    def xml_parser(root: Any, *args: Any) -> dict[str, Any]:
+        raise _real_xml_syntax_error()
+
+    async def failing_saver(data: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("saver boom")
+
+    async def ok_saver(data: dict[str, Any]) -> dict[str, Any]:
+        return {"saved": True}
+
+    for pairs in (
+        [(xml_parser, _Converter(), ok_saver), (_parser, _Converter(), failing_saver)],
+        [(_parser, _Converter(), failing_saver), (xml_parser, _Converter(), ok_saver)],
+    ):
+        download = _ParallelDownloadService(p, docs)
+        svc = EdinetAggregateUpdateService(
+            download_service=download,  # type: ignore[arg-type]
+            parser_saver_pairs=pairs,
+            max_workers=1,
+        )
+        summary = await svc.process_date_range(
+            start_date=date(2025, 6, 20),
+            end_date=date(2025, 6, 20),
+            session=_DummySession(),  # type: ignore[arg-type]
+            transaction_atomic=True,
+        )
+        assert summary["status"] == "failed", f"pairs order={pairs!r} summary={summary}"
+        assert summary.get("aborted") is True
+        assert summary["failed_documents"] == 5
+        assert summary.get("consecutive_failures") == 5
+        assert len(download.downloaded) == 5
+
+
 # asyncio の明示インポートは並列スタブの将来拡張用に残す（未使用警告回避）
 _ = asyncio
