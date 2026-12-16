@@ -9,6 +9,7 @@ import asyncio
 import logging
 import shutil
 import tempfile
+import threading
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -44,7 +45,31 @@ class EdinetDownloadService:
         self.work_dir.mkdir(parents=True, exist_ok=True)
         # download_and_extract が今回生成した一時ディレクトリを登録する。
         # 例外でパスを返せなかった場合（展開失敗・後段で例外等）の掃除に使う。
+        # 並列実行時は登録（スレッドプール）と cleanup（イベントループ側）が
+        # 同時にこの集合を触るため、読み書きは必ず `_temp_dirs_lock` で守る。
+        # ロックなしのイテレーション中の登録・解除は
+        # "Set changed size during iteration" になる。
         self._temp_dirs: set[Path] = set()
+        self._temp_dirs_lock = threading.Lock()
+
+    def _register_temp_dir(self, tmpdir: Path) -> None:
+        """生成した一時ディレクトリを登録する（並行実行時にも安全）."""
+        with self._temp_dirs_lock:
+            self._temp_dirs.add(tmpdir)
+
+    def _unregister_temp_dir(self, tmpdir: Path) -> None:
+        """一時ディレクトリの登録を解除する（並行実行時にも安全）."""
+        with self._temp_dirs_lock:
+            self._temp_dirs.discard(tmpdir)
+
+    def _snapshot_temp_dirs(self) -> list[Path]:
+        """登録中の一時ディレクトリをコピーして返す.
+
+        ロック下でスナップショットを取るため、返却後に他のスレッドが
+        登録・解除しても呼び出し側のイテレーションに影響しない。
+        """
+        with self._temp_dirs_lock:
+            return list(self._temp_dirs)
 
     def _resolve_cleanup_target(self, path: Path) -> Optional[Path]:
         """cleanup 対象を所有ディレクトリに解決する.
@@ -87,7 +112,7 @@ class EdinetDownloadService:
             nonlocal created_tmpdir
             tmpdir = Path(tempfile.mkdtemp(prefix=f"edinet_{doc_id}_", dir=self.work_dir))
             created_tmpdir = tmpdir
-            self._temp_dirs.add(tmpdir)
+            self._register_temp_dir(tmpdir)
             try:
                 zip_path = tmpdir / f"{doc_id}.zip"
                 with open(zip_path, "wb") as f:
@@ -112,7 +137,7 @@ class EdinetDownloadService:
             except Exception:
                 # 失敗時はパスを返せないため、生成した一時物はここで掃除する
                 self._remove_path(tmpdir)
-                self._temp_dirs.discard(tmpdir)
+                self._unregister_temp_dir(tmpdir)
                 raise
 
         try:
@@ -120,7 +145,7 @@ class EdinetDownloadService:
         except Exception:
             # _sync_write_extract 内の掃除で足りないスレッド外残存を拾う
             if created_tmpdir is not None:
-                self._temp_dirs.discard(created_tmpdir)
+                self._unregister_temp_dir(created_tmpdir)
                 self._remove_path(created_tmpdir)
             raise
         return path
@@ -169,9 +194,15 @@ class EdinetDownloadService:
             # work_dir 自体は消さない（次回 mkdtemp が失敗するため）
             logger.warning("cleanup 対象が work_dir 自体のため何もしません: %s", path)
             return
-        self._temp_dirs.discard(target)
+        # 登録解除はロック下で行う。イテレーション中に集合自体を再代入する
+        # と並行実行時の登録と競合して "Set changed size during iteration"
+        # になるため、候補はスナップショットから選び、解除は1件ずつ行う。
         # 登録済みの一時ディレクトリが target の親/子関係にある場合も登録から外す
-        self._temp_dirs = {d for d in self._temp_dirs if Path(d).resolve() != target}
+        with self._temp_dirs_lock:
+            self._temp_dirs.discard(target)
+            stale = [d for d in self._temp_dirs if Path(d).resolve() == target]
+            for d in stale:
+                self._temp_dirs.discard(d)
         self._remove_path(target)
 
     def cleanup_all(self) -> None:
@@ -179,10 +210,20 @@ class EdinetDownloadService:
 
         `download_and_extract` が例外でパスを返せなかった場合など、
         呼び出し側が対象パスを持たない場合のフォールバックとして使う。
+
+        注意: 他の並行処理が使用中の一時ディレクトリも掃除対象に含まれるため、
+        並列実行時（`max_workers > 1`）は呼び出し側で抑止すること
+        （`EdinetAggregateUpdateService._prepare_document` の既存の抑止）。
         """
-        for d in list(self._temp_dirs):
+        # スナップショットを掃除対象として取り、登録はロック下で空にする。
+        # 新規登録分を巻き込まないよう、スナップショット後に登録された分は
+        # 残す（clear による巻き込み消去を防ぐ）。
+        snapshot = self._snapshot_temp_dirs()
+        with self._temp_dirs_lock:
+            for d in snapshot:
+                self._temp_dirs.discard(d)
+        for d in snapshot:
             self._remove_path(Path(d))
-        self._temp_dirs.clear()
 
     async def search_documents(self, target_date: "date") -> list[dict[str, Any]]:
         """指定日付の書類を検索してメタ情報リストを返す."""
