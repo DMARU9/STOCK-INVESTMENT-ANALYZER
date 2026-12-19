@@ -48,6 +48,17 @@
     <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
   </xbrli:context>
 
+  <!-- 4期前（2021-03-31 期末）の単体 Instant。株式数は当期と異なる -->
+  <xbrli:context id="Prior4YearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02545-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2021-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
   <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
   <xbrli:unit id="JPYShares"><xbrli:divide>
     <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
@@ -71,7 +82,10 @@
   <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>
 
   <!-- PR13: 株式数（期末・概要表）と投資CF・当期純利益（IFRS概要表）の確認用
-       株式数は実書類同様、単体（NonConsolidatedMember）の Instant コンテキストにのみ置く -->
+       株式数は実書類同様、単体（NonConsolidatedMember）の Instant コンテキストにのみ置く。
+       4期前の株式数は当期と異なる値（1,261,082,000 株）を文書順で先に置き、
+       フォールバックが期間を区別しない場合に過去値を返すことを再現する -->
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="Prior4YearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">1261082000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
   <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">6120000000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
   <jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1020000000000</jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults>
   <jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-800000000000</jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults>

@@ -341,6 +341,8 @@ def test_toyota_shares_fallback_to_nonconsolidated_instant() -> None:
     # 概要表（単体 Instant）12,647,725,000 を優先し、jppfs の 13,000,000,000 ではない
     assert bs_current["shares_outstanding"] == 12_647_725_000
     assert bs_current["shares_outstanding"] != 13_000_000_000
+    # 4期前（Prior4YearInstant）の 16,314,987,000 ではない
+    assert bs_current["shares_outstanding"] != 16_314_987_000
     # 他項目は連結値のまま（単体へ漏れていない）
     assert bs_current["total_assets"] == pytest.approx(93_703_140_000_000, rel=1e-6)
     assert bs_current["total_assets"] != pytest.approx(50_000_000_000_000)
@@ -350,3 +352,44 @@ def test_sony_shares_fallback_to_nonconsolidated_instant() -> None:
     """ソニー型: IFRS 企業でも概要表の株式数が単体 Instant にのみあれば取得できる."""
     bs_current = _parse_with(EdinetBalanceSheetParser(), SONY_IFRS)["current"]
     assert bs_current["shares_outstanding"] == 6_120_000_000
+    # 4期前（Prior4YearInstant）の 1,261,082,000 ではない
+    assert bs_current["shares_outstanding"] != 1_261_082_000
+
+
+def test_shares_prior_period_only_is_not_returned(tmp_path: Path) -> None:
+    """当期の株式数が無く過去期間にしか無い場合、過去値を返さず None になる."""
+    xbrl = tmp_path / "prior_only.xbrl"
+    xbrl.write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"
+    xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+    xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2024-12-31/jpcrp_cor"
+    xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2024-12-31/jppfs_cor">
+  <xbrli:context id="FilingDateInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00000-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-06-20</xbrli:instant></xbrli:period>
+  </xbrli:context>
+  <xbrli:context id="CurrentYearInstant">
+    <xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00000-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+  <xbrli:context id="Prior4YearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00000-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2021-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+  <xbrli:unit id="Shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">1000000000</jppfs_cor:Assets>
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="Prior4YearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">16314987000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
+</xbrli:xbrl>
+""",
+        encoding="utf-8",
+    )
+    bs_current = _parse_with(EdinetBalanceSheetParser(), xbrl)["current"]
+    assert bs_current is not None
+    assert bs_current["shares_outstanding"] is None

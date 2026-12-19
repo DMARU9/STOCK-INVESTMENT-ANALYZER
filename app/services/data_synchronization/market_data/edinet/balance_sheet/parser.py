@@ -229,6 +229,11 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
         そのため株式数の抽出に限り、選択コンテキストで取得できない場合は
         NonConsolidatedMember の Instant コンテキストへフォールバックする。
         他項目の抽出挙動は変えない。
+
+        フォールバック先は当期のコンテキストに限定する。過去期間
+        （Prior1YearInstant 〜 Prior4YearInstant 等）の単体 Instant には
+        4期前などの株式数が入っていることがあり、期間を区別しないと
+        当期ではなく過去の値を返してしまう。
         """
         value = self.extract_numeric_from_xbrl(
             parsed_xbrl, self.XBRL_TAGS.get("shares_outstanding", []), contexts
@@ -242,6 +247,7 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
             if ctx not in contexts
             and self._context_is_standalone(ctx, root)
             and self._context_is_instant(root, ctx)
+            and self._context_is_current_period(ctx)
         ]
         if not standalone_contexts:
             return None
@@ -259,6 +265,20 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
                     return True
             return False
         return False
+
+    # 過去期間を示すコンテキストのマーカー（Prior1Year 〜 Prior4Year 等）。
+    # 当期（CurrentYear / CurrentQuarter）はこれらに一致しない。
+    _PRIOR_PERIOD_MARKERS = ("Prior", "Previous", "Last")
+
+    def _context_is_current_period(self, context_id: str) -> bool:
+        """コンテキストが当期（CurrentYear/CurrentQuarter 系）か判定する.
+
+        過去期間（Prior1Year〜Prior4Year 等）や判定不能なコンテキストは False。
+        発行済株式数のフォールバックで、4期前などの株式数を拾わないための限定。
+        """
+        if any(marker in context_id for marker in self._PRIOR_PERIOD_MARKERS):
+            return False
+        return "Current" in context_id
 
     def extract_equity_ratio(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
