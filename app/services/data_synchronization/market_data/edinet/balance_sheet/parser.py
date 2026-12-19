@@ -29,6 +29,9 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
     # 年度キーを balance_sheet に合わせる
     YEARS = ["current"]
 
+    # XBRL インスタンス名前空間（context の期間判定に使用）
+    _XBRLI_NS = "http://www.xbrl.org/2003/instance"
+
     # コンテキスト候補パターン（balance_sheet は Instant ベース）
     # 年次（CurrentYearInstant）＋四半期末（CurrentQuarterInstant）。
     # 半期報告書の BS も半期末の Instant として入るため同一候補で拾える。
@@ -218,10 +221,44 @@ class EdinetBalanceSheetParser(BaseParser, XMLParserMixin):
     def extract_shares_outstanding(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
     ) -> Optional[float]:
-        """発行済株式数（期末）（Shares Outstanding）を抽出して返す。見つからなければ None を返す."""
-        return self.extract_numeric_from_xbrl(
+        """発行済株式数（期末）（Shares Outstanding）を抽出して返す。見つからなければ None を返す.
+
+        実書類では jppfs_cor:TotalNumberOfIssuedShares が単体（NonConsolidatedMember）の
+        Instant コンテキストにしか存在しないことがある。共通のコンテキスト選択は連結を
+        優先するため単体コンテキストが候補から落ち、株式数だけが未入力になる。
+        そのため株式数の抽出に限り、選択コンテキストで取得できない場合は
+        NonConsolidatedMember の Instant コンテキストへフォールバックする。
+        他項目の抽出挙動は変えない。
+        """
+        value = self.extract_numeric_from_xbrl(
             parsed_xbrl, self.XBRL_TAGS.get("shares_outstanding", []), contexts
         )
+        if value is not None:
+            return value
+
+        standalone_contexts = [
+            ctx
+            for ctx in self._get_all_available_contexts(root)
+            if ctx not in contexts
+            and self._context_is_standalone(ctx, root)
+            and self._context_is_instant(root, ctx)
+        ]
+        if not standalone_contexts:
+            return None
+        return self.extract_numeric_from_xbrl(
+            parsed_xbrl, self.XBRL_TAGS.get("shares_outstanding", []), standalone_contexts
+        )
+
+    def _context_is_instant(self, root: etree._Element, context_id: str) -> bool:
+        """コンテキストが Instant（時点）期間を持つか判定する."""
+        for node in root.iter(f"{{{self._XBRLI_NS}}}context"):
+            if node.get("id") != context_id:
+                continue
+            for elem in node.iter():
+                if isinstance(elem.tag, str) and elem.tag == f"{{{self._XBRLI_NS}}}instant":
+                    return True
+            return False
+        return False
 
     def extract_equity_ratio(
         self, parsed_xbrl: Any, root: etree._Element, contexts: List[str]
