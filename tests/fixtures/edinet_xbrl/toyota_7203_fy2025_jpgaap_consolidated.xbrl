@@ -20,9 +20,13 @@
         - 連結純利益は ProfitLoss（親会社帰属と非支配持分を含む当期純利益全体）
           4,765,086 百万円と ProfitLossAttributableToOwnersOfParent
           （親会社帰属）4,700,000 百万円を併記し、親会社帰属が優先されることを検証する。
-        - 発行済株式数（期末）連結は概要表 TotalNumberOfIssuedSharesSummaryOfBusinessResults
-          12,647,725,000 株、単体は ProfitLoss と同じ値の要素で
-          TotalNumberOfIssuedShares 13,000,000,000 株を入れる（PR13）。
+        - 発行済株式数（期末）は実書類同様、概要表 TotalNumberOfIssuedSharesSummaryOfBusinessResults
+          も jppfs_cor:TotalNumberOfIssuedShares も単体（NonConsolidatedMember）の
+          Instant コンテキストにのみ置く（PR13 で入れた連結側の概要表株式数は、
+          実書類に存在しないため削除）。単体値 13,000,000,000 株は
+          TotalNumberOfIssuedShares、概要表は 12,647,725,000 株（PR13 元の値）。
+          連結コンテキストを優先する共通選択では株式数が取れず、
+          株式数だけのフォールバックが必要になることを再現する。
         ※ 公表値の概数。実書類取得には EDINET サブスクリプションキーが必要なため、
           本フィクスチャは実書類の構造を再現したもの。
 -->
@@ -93,7 +97,6 @@
   <jppfs_cor:ShareholdersEquity contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">34460000000000</jppfs_cor:ShareholdersEquity>
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant" unitRef="JPYShares" decimals="2">2796.03</jppfs_cor:NetAssetsPerShareSummary>
   <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant" unitRef="Pure" decimals="1">0.368</jppfs_cor:EquityToAssetRatio>
-  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant" unitRef="Shares" decimals="0">12647725000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
 
   <!-- 個別（NonConsolidatedMember）: 誤って選ばれると単体値になる -->
   <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">18280000000000</jppfs_cor:NetSales>
@@ -110,6 +113,7 @@
   <jppfs_cor:NetAssetsPerShareSummary contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="JPYShares" decimals="2">1400.00</jppfs_cor:NetAssetsPerShareSummary>
   <jppfs_cor:EquityToAssetRatio contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Pure" decimals="1">0.34</jppfs_cor:EquityToAssetRatio>
   <jppfs_cor:TotalNumberOfIssuedShares contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">13000000000</jppfs_cor:TotalNumberOfIssuedShares>
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">12647725000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
 
   <!-- セグメント（member付き）: 除外されるべき -->
   <xbrli:context id="CurrentYearDuration_SegmentMember">

@@ -322,3 +322,31 @@ def test_standalone_pr13_items_marked_not_consolidated() -> None:
     bs_current = _parse_with(EdinetBalanceSheetParser(), STANDALONE_ONLY)["current"]
     assert bs_current["is_consolidated"] is False
     assert bs_current["shares_outstanding"] == 20_000_000
+
+
+# --- 発行済株式数: 単体 Instant コンテキストへのフォールバック ---
+
+
+def test_toyota_shares_fallback_to_nonconsolidated_instant() -> None:
+    """トヨタ型: 株式数が単体 Instant にしか無くても、連結優先の選択に負けず取得できる.
+
+    実書類では TotalNumberOfIssuedSharesSummaryOfBusinessResults /
+    TotalNumberOfIssuedShares は単体（NonConsolidatedMember）の Instant コンテキストに
+    しか存在しない。共通のコンテキスト選択は連結を優先するため、株式数だけの
+    フォールバックが無いと未入力になる（連結行 106,415 件の再現）。
+    """
+    bs_current = _parse_with(EdinetBalanceSheetParser(), TOYOTA)["current"]
+    # 連結コンテキストが選択されている（株式数以外は従来どおり）
+    assert bs_current["candidate_contexts"] == "CurrentYearInstant"
+    # 概要表（単体 Instant）12,647,725,000 を優先し、jppfs の 13,000,000,000 ではない
+    assert bs_current["shares_outstanding"] == 12_647_725_000
+    assert bs_current["shares_outstanding"] != 13_000_000_000
+    # 他項目は連結値のまま（単体へ漏れていない）
+    assert bs_current["total_assets"] == pytest.approx(93_703_140_000_000, rel=1e-6)
+    assert bs_current["total_assets"] != pytest.approx(50_000_000_000_000)
+
+
+def test_sony_shares_fallback_to_nonconsolidated_instant() -> None:
+    """ソニー型: IFRS 企業でも概要表の株式数が単体 Instant にのみあれば取得できる."""
+    bs_current = _parse_with(EdinetBalanceSheetParser(), SONY_IFRS)["current"]
+    assert bs_current["shares_outstanding"] == 6_120_000_000

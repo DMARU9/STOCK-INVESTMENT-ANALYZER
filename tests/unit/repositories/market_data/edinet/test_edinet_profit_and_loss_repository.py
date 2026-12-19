@@ -275,3 +275,76 @@ async def test_save_batch_upsert_none_raises_error(repository):
     """`save_batch_upsert` で None の場合にエラーが発生することを検証します."""
     with pytest.raises(ValueError, match="data_list is required for save_batch_upsert"):
         await repository.save_batch(None)
+
+
+@pytest.mark.asyncio
+async def test_find_by_period_multiple_rows_returns_deterministic_one():
+    """同一銘柄×同一期間に年次と半期の2行があっても落ちず、年次・連結を優先して1件返す.
+
+    実例: シーラホールディングス（8887）。scalar_one_or_none() のままだと
+    MultipleResultsFound で銘柄単位スキップされる（DB 全体で51組）。
+    SQLite のインメモリ DB で実際にクエリを実行して検証する。
+    """
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.models.core.base import Base
+    from app.models.market_data.edinet import EdinetDocument, EdinetProfitAndLoss
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(
+            Base.metadata.create_all,
+            tables=[EdinetDocument.__table__, EdinetProfitAndLoss.__table__],
+        )
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    period = date(2024, 3, 31)
+
+    async with session_factory() as session:
+        # 半期（提出日は新しい）を先に、年次（提出日は古い）を後に作る
+        semi_doc = EdinetDocument(
+            doc_id="S100SEMI",
+            sec_code="88870",
+            submission_date=date(2025, 1, 10),
+            report_type="semiannual",
+        )
+        annual_doc = EdinetDocument(
+            doc_id="S100ANNUAL",
+            sec_code="88870",
+            submission_date=date(2024, 5, 1),
+            report_type="annual",
+        )
+        session.add_all([semi_doc, annual_doc])
+        await session.flush()
+        session.add_all(
+            [
+                EdinetProfitAndLoss(
+                    edinet_document_id=semi_doc.id,
+                    period_end_date=period,
+                    eps=10.0,
+                    is_consolidated=True,
+                ),
+                EdinetProfitAndLoss(
+                    edinet_document_id=annual_doc.id,
+                    period_end_date=period,
+                    eps=20.0,
+                    is_consolidated=True,
+                ),
+            ]
+        )
+        await session.commit()
+
+        repo = EdinetProfitAndLossRepository(session)
+        result = await repo.find_by_period("88870", period)
+
+        assert result is not None
+        assert result.edinet_document_id == annual_doc.id
+        assert result.eps == 20.0
+        # 呼び出しを繰り返しても同じ行が返る（決定的）
+        again = await repo.find_by_period("88870", period)
+        assert again is not None
+        assert again.id == result.id
+
+        # 該当なしは None
+        assert await repo.find_by_period("88870", date(2020, 3, 31)) is None
+
+    await engine.dispose()

@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from typing import Any, List, Optional
 
-from sqlalchemy import and_, delete, false, or_, select
+from sqlalchemy import and_, case, delete, false, or_, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +18,11 @@ from app.repositories.core.base import BaseRepository
 logger = logging.getLogger(__name__)
 
 _UPSERT_CHUNK_SIZE = 2500
+
+# EdinetDocument.report_type の年次値（既定値と同じ）。
+# service 層の doc_types.REPORT_TYPE_ANNUAL に相当するが、層の依存方向を守るため
+# repository から service へは import しない。
+_REPORT_TYPE_ANNUAL = "annual"
 
 
 class EdinetProfitAndLossRepository(BaseRepository[EdinetProfitAndLoss]):
@@ -42,13 +47,37 @@ class EdinetProfitAndLossRepository(BaseRepository[EdinetProfitAndLoss]):
     async def find_by_period(
         self, sec_code: str, period_end_date: date
     ) -> Optional[EdinetProfitAndLoss]:
-        """指定証券コードと期日で損益レコードを検索して返します。"""
+        """指定証券コードと期日で損益レコードを検索し、決定的に1件返します。
+
+        同一銘柄×同一期間には年次と半期など複数の PL 行が存在し得る
+        （実例: シーラホールディングス 8887 ほか、DB 全体で51組）。
+        scalar_one_or_none() のままだと MultipleResultsFound になり
+        銘柄単位でスキップされるため、年次（annual）・連結を優先し、
+        同順位は提出日の新しい順・ID 昇順で1件に絞ります。
+
+        Args:
+            sec_code: 証券コード
+            period_end_date: 決算期末日
+
+        Returns:
+            優先順位で選んだ損益レコード（存在しなければ None）
+        """
         stmt = (
             select(self.model)
             .join(EdinetDocument, self.model.edinet_document_id == EdinetDocument.id)
             .where(
                 EdinetDocument.sec_code == sec_code, self.model.period_end_date == period_end_date
             )
+            .order_by(
+                case(
+                    (EdinetDocument.report_type == _REPORT_TYPE_ANNUAL, 0),
+                    else_=1,
+                ),
+                case((self.model.is_consolidated.is_(True), 0), else_=1),
+                EdinetDocument.submission_date.desc(),
+                self.model.id.asc(),
+            )
+            .limit(1)
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

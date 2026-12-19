@@ -38,6 +38,16 @@
     <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
   </xbrli:context>
 
+  <xbrli:context id="CurrentYearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02545-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
   <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
   <xbrli:unit id="JPYShares"><xbrli:divide>
     <xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
@@ -60,8 +70,9 @@
   <!-- 概要表には IFRS 企業でも共通の概要要素が出る -->
   <jpcrp_cor:NetSalesSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12967187000000</jpcrp_cor:NetSalesSummaryOfBusinessResults>
 
-  <!-- PR13: 株式数（期末・概要表）と投資CF・当期純利益（IFRS概要表）の確認用 -->
-  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant" unitRef="Shares" decimals="0">6120000000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
+  <!-- PR13: 株式数（期末・概要表）と投資CF・当期純利益（IFRS概要表）の確認用
+       株式数は実書類同様、単体（NonConsolidatedMember）の Instant コンテキストにのみ置く -->
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="CurrentYearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">6120000000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
   <jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1020000000000</jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRSSummaryOfBusinessResults>
   <jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">-800000000000</jpcrp_cor:CashFlowsFromUsedInInvestingActivitiesIFRSSummaryOfBusinessResults>
 
