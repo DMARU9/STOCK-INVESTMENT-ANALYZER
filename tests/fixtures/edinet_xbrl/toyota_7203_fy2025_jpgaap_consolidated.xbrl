@@ -64,6 +64,19 @@
     <xbrli:period><xbrli:instant>2025-03-31</xbrli:instant></xbrli:period>
   </xbrli:context>
 
+  <!-- 4期前（2021-03-31 期末）の単体 Instant。株式数は当期と異なる。
+       フォールバックが期間を区別しないと、この株式数（16,314,987,000）を
+       当期の値として返してしまう（検証で12/30件が不一致）。 -->
+  <xbrli:context id="Prior4YearInstant_NonConsolidatedMember">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
+      <xbrli:segment>
+        <xbrldi:explicitMember dimension="jpcrp_cor:ConsolidatedOrNonConsolidatedAxis">jpcrp_cor:NonConsolidatedMember</xbrldi:explicitMember>
+      </xbrli:segment>
+    </xbrli:entity>
+    <xbrli:period><xbrli:instant>2021-03-31</xbrli:instant></xbrli:period>
+  </xbrli:context>
+
   <xbrli:context id="CurrentYearInstant_NonConsolidatedMember">
     <xbrli:entity>
       <xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E02144-000</xbrli:identifier>
@@ -83,6 +96,11 @@
   <xbrli:unit id="Shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
 
   <!-- 連結（無印コンテキスト） -->
+  <!-- 4期前の単体 Instant の株式数（当期とは異なる値）。実書類の概要表（主要な経営指標等の推移）と
+       同様に当期の諸数値より先に置き、フォールバックが期間を区別しない場合に
+       過去値を返すことを再現する -->
+  <jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults contextRef="Prior4YearInstant_NonConsolidatedMember" unitRef="Shares" decimals="0">16314987000</jpcrp_cor:TotalNumberOfIssuedSharesSummaryOfBusinessResults>
+
   <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">48036717000000</jppfs_cor:NetSales>
   <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4795586000000</jppfs_cor:OperatingIncome>
   <jppfs_cor:ProfitLoss contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">4765086000000</jppfs_cor:ProfitLoss>
