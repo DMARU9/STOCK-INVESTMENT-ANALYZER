@@ -13,8 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.models.core.base import Base
 from app.models.market_data.disclosure import LargeShareholdingEvent
 from app.services.market_data.disclosure.large_shareholding_service import (
+    LargeShareholdingRateLimitError,
     LargeShareholdingService,
+    http_status_of,
     is_large_shareholding_doc,
+    is_rate_limit_error,
     parse_submit_datetime,
 )
 
@@ -76,6 +79,7 @@ def test_parse_submit_datetime() -> None:
 @pytest.mark.asyncio
 async def test_service_process_document_inserts(session: AsyncSession) -> None:
     """注入フェッチで ZIP を渡し、大量保有報告が DB に追記される."""
+
     async def _fetch(doc_id: str) -> bytes:
         return _zip("initial_new.zip")
 
@@ -101,6 +105,7 @@ async def test_service_process_document_inserts(session: AsyncSession) -> None:
 @pytest.mark.asyncio
 async def test_service_process_twice_is_idempotent(session: AsyncSession) -> None:
     """同一書類の2回目は重複として排除され、行が増えない."""
+
     async def _fetch(doc_id: str) -> bytes:
         return _zip("initial_new.zip")
 
@@ -145,6 +150,7 @@ async def test_service_correction_appends(session: AsyncSession) -> None:
 @pytest.mark.asyncio
 async def test_process_documents_skips_withdrawn(session: AsyncSession) -> None:
     """取下げ済み書類は処理せず集計される. 対象外コードもスキップされる."""
+
     async def _fetch(doc_id: str) -> bytes:
         return _zip("initial_new.zip")
 
@@ -166,6 +172,7 @@ async def test_process_documents_skips_withdrawn(session: AsyncSession) -> None:
 @pytest.mark.asyncio
 async def test_process_documents_counts_missing(session: AsyncSession) -> None:
     """欠損のある書類は missing として集計され、黙って落とされない."""
+
     async def _fetch(doc_id: str) -> bytes:
         return _zip("missing_purpose.zip")
 
@@ -204,3 +211,95 @@ async def test_fetch_and_process_date_filters(session: AsyncSession) -> None:
 
     total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
     assert total == 2
+
+
+# ---------------------------------------------------------------------------
+# 遡及バッチ改善（停止ガード・失敗記録・台帳連携）のテスト
+# ---------------------------------------------------------------------------
+
+
+def test_is_rate_limit_error_detects_403_429() -> None:
+    """403/429 相当の例外をレート制限として判定する."""
+
+    class _StatusError(Exception):
+        def __init__(self, status: int) -> None:
+            super().__init__(f"HTTP {status}")
+            self.status = status
+
+    assert is_rate_limit_error(LargeShareholdingRateLimitError("limited", status_code=429))
+    assert is_rate_limit_error(_StatusError(403)) is True
+    assert is_rate_limit_error(_StatusError(429)) is True
+    assert is_rate_limit_error(_StatusError(500)) is False
+    assert is_rate_limit_error(RuntimeError("boom")) is False
+    assert http_status_of(_StatusError(403)) == 403
+    assert http_status_of(RuntimeError("boom")) is None
+
+
+@pytest.mark.asyncio
+async def test_process_documents_stops_immediately_on_rate_limit(session: AsyncSession) -> None:
+    """403/429 相当の例外で残りを処理せず停止し、失敗を記録する."""
+    recorded: list[tuple[str, str, str]] = []
+
+    async def _fetch(doc_id: str) -> bytes:
+        if doc_id == "S200002BBB":
+            raise LargeShareholdingRateLimitError("rate limited", status_code=429)
+        return _zip("initial_new.zip")
+
+    async def _record(doc: dict, error_type: str, message: str) -> None:
+        recorded.append((str(doc.get("docID")), error_type, message))
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch, failure_recorder=_record)
+    docs = [_doc("S200001AAA"), _doc("S200002BBB"), _doc("S200003CCC")]
+    summary = await service.process_documents(docs)
+
+    assert summary.stopped_early is True
+    # 停止までに対象として取り出した書類数（1件目と停止した2件目）。
+    assert summary.documents_total == 2
+    # 1件目は成功、2件目で停止し、3件目は処理しない。
+    assert summary.documents_processed == 1
+    assert set(summary.failed_documents) == {"S200002BBB"}
+    assert recorded == [("S200002BBB", "LargeShareholdingRateLimitError", "rate limited")]
+
+
+@pytest.mark.asyncio
+async def test_process_documents_continues_on_document_error(session: AsyncSession) -> None:
+    """レート制限以外の失敗は従来どおり記録して継続する."""
+    recorded: list[tuple[str, str]] = []
+
+    async def _fetch(doc_id: str) -> bytes:
+        if doc_id == "S300002BBB":
+            raise RuntimeError("broken zip")
+        return _zip("initial_new.zip")
+
+    async def _record(doc: dict, error_type: str, message: str) -> None:
+        recorded.append((str(doc.get("docID")), error_type))
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch, failure_recorder=_record)
+    summary = await service.process_documents(
+        [_doc("S300001AAA"), _doc("S300002BBB"), _doc("S300003CCC")]
+    )
+
+    assert summary.stopped_early is False
+    assert summary.documents_total == 3
+    assert summary.documents_processed == 2
+    assert recorded == [("S300002BBB", "RuntimeError")]
+    assert summary.failed_details["S300002BBB"] == ("RuntimeError", "broken zip")
+
+
+@pytest.mark.asyncio
+async def test_process_documents_records_extraction_failure(session: AsyncSession) -> None:
+    """抽出失敗も error_type 付きで記録される."""
+    recorded: list[tuple[str, str]] = []
+
+    async def _fetch(doc_id: str) -> bytes:
+        return b"not a zip"
+
+    async def _record(doc: dict, error_type: str, message: str) -> None:
+        recorded.append((str(doc.get("docID")), error_type))
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch, failure_recorder=_record)
+    summary = await service.process_documents([_doc("S400001AAA")])
+
+    assert summary.documents_processed == 1
+    assert summary.error_count == 1
+    assert recorded and recorded[0] == ("S400001AAA", "ExtractionError")
