@@ -36,10 +36,10 @@ class EdinetCashFlowStatement(SerialPKMixin, TimestampMixin, Base):
 
     # 財務指標
     operating_cf: Mapped[Optional[float]] = mapped_column(
-        Numeric(20, 2), nullable=True, comment="営業キャッシュフロー（百万円）"
+        Numeric(20, 2), nullable=True, comment="営業キャッシュフロー（円）"
     )
     investing_cf: Mapped[Optional[float]] = mapped_column(
-        Numeric(20, 2), nullable=True, comment="投資キャッシュフロー（百万円）"
+        Numeric(20, 2), nullable=True, comment="投資キャッシュフロー（円）"
     )
 
     # 連結フラグ
