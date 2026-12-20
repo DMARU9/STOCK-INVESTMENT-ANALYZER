@@ -32,9 +32,7 @@ from app.models.market_data.disclosure import (
 from app.repositories.market_data.disclosure.large_shareholding_event_repository import (
     LargeShareholdingEventRepository,
 )
-from app.services.data_synchronization.market_data.edinet.common.doc_types import (
-    is_withdrawn,
-)
+from app.services.data_synchronization.market_data.edinet.common.doc_types import is_withdrawn
 from app.services.market_data.disclosure.large_shareholding_extractor import (
     ExtractedReport,
     LargeShareholdingExtractionResult,
@@ -64,6 +62,10 @@ class LargeShareholdingBatchResult:
     missing_by_doc: dict[str, list[str]] = field(default_factory=dict)
     failed_documents: dict[str, str] = field(default_factory=dict)
     stopped_early: bool = False
+    # 一覧から拾った対象書類数（失敗・スキップを含む）
+    documents_total: int = 0
+    # 失敗書類の詳細（doc_id -> (例外型名, メッセージ)）。台帳記録用。
+    failed_details: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def missing_total_count(self) -> int:
@@ -125,6 +127,44 @@ DEFAULT_TIMEOUT_SECONDS = 60
 # fetcher の型: (doc_id) -> ZIP バイト列（テスト注入用）。
 FetchZipFunc = Callable[[str], Awaitable[bytes]]
 SleepFunc = Callable[[float], Awaitable[None]]
+# 失敗記録のコールバック: (doc, 例外型名, メッセージ) -> None
+FailureRecorder = Callable[[dict[str, Any], str, str], Awaitable[None]]
+
+
+class LargeShareholdingRateLimitError(RuntimeError):
+    """403/429 によるレート制限（バックオフ停止対象）.
+
+    大量保有取得バッチでは、この例外（または status 属性が 403/429 の
+    例外）が発生した時点で全体を停止します。
+    """
+
+    def __init__(self, message: str, *, status_code: Optional[int] = None):
+        """メッセージと HTTP ステータスを受け取ります."""
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def http_status_of(exc: BaseException) -> Optional[int]:
+    """例外から HTTP ステータスを取り出します（無ければ None）."""
+    status = getattr(exc, "status", None)
+    if isinstance(status, int):
+        return status
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    return None
+
+
+def is_rate_limit_error(exc: BaseException) -> bool:
+    """403/429 相当（レート制限・アクセス拒否）かどうかを判定します.
+
+    ``LargeShareholdingRateLimitError`` と、aiohttp の
+    ``ClientResponseError`` 等で status が 403/429 の例外を対象にします。
+    他の取得バッチ（TDnet・JPX・EDINET）と同じく、この場合は全体を停止します。
+    """
+    if isinstance(exc, LargeShareholdingRateLimitError):
+        return True
+    return http_status_of(exc) in (403, 429)
 
 
 class LargeShareholdingService:
@@ -137,6 +177,7 @@ class LargeShareholdingService:
         min_interval_seconds: float = MIN_INTERVAL_SECONDS,
         fetch_zip: Optional[FetchZipFunc] = None,
         sleep: Optional[SleepFunc] = None,
+        failure_recorder: Optional[FailureRecorder] = None,
     ):
         """セッションを受け取り初期化します.
 
@@ -145,11 +186,14 @@ class LargeShareholdingService:
             min_interval_seconds: 取得間隔の下限（秒）。0.5未満にはしません。
             fetch_zip: テスト注入用 ZIP 取得関数（既定は EDINET API クライアント）
             sleep: テスト注入用 sleep（既定は asyncio.sleep）
+            failure_recorder: 書類単位の失敗を永続化するコールバック
+                （バッチから台帳テーブルへの記録を注入します。既定は何もしません）
         """
         self.session = session
         self.min_interval_seconds = max(float(min_interval_seconds), MIN_INTERVAL_SECONDS)
         self._fetch_zip = fetch_zip
         self._sleep = sleep or asyncio.sleep
+        self._failure_recorder = failure_recorder
         self.repository = LargeShareholdingEventRepository(session)
         self._last_fetch_at: Optional[float] = None
 
@@ -239,9 +283,7 @@ class LargeShareholdingService:
             parent_doc_id_str = None
         doc_description_raw = doc.get("docDescription")
         doc_description = str(doc_description_raw) if doc_description_raw else None
-        source_url = (
-            f"https://api.edinet-fsa.go.jp/api/v2/documents/{doc_id}?type=1"
-        )
+        source_url = f"https://api.edinet-fsa.go.jp/api/v2/documents/{doc_id}?type=1"
 
         records: list[LargeShareholdingEvent] = []
         for holder in report.shareholders:
@@ -270,13 +312,19 @@ class LargeShareholdingService:
         )
         return existing, extraction
 
-    async def process_documents(
-        self, docs: list[dict[str, Any]]
-    ) -> LargeShareholdingBatchResult:
+    async def _record_failure(self, doc: dict[str, Any], error_type: str, message: str) -> None:
+        """書類単位の失敗を永続化します（コールバック未注入時は何もしません）."""
+        if self._failure_recorder is None:
+            return
+        await self._failure_recorder(doc, error_type, message)
+
+    async def process_documents(self, docs: list[dict[str, Any]]) -> LargeShareholdingBatchResult:
         """複数の書類を順次処理し、欠損を集計します.
 
         取下げ済み書類は処理せず ``documents_skipped_withdrawn`` に数えます。
-        1件の失敗で全体は止めません（欠損として集計します）。
+        1件の失敗で全体は止めません（欠損として集計します）。ただし
+        403/429 相当（レート制限）の例外は全体障害として
+        ``stopped_early`` を立てて即座に停止します。
 
         Args:
             docs: 処理対象書類一覧（documents.json の results 形式）
@@ -294,17 +342,36 @@ class LargeShareholdingService:
                 # 一覧取得側で絞り込み済み前提ですが、念のため対象外も数えます。
                 continue
 
+            summary.documents_total += 1
+
             # 重複判定は identity map の目印に頼らず、処理前にDBへ直接問い合わせます。
-            already_existed = bool(
-                await self.repository.find_by_doc_id_and_version(
-                    doc_id, self._extract_version()
+            already_existed = (
+                bool(
+                    await self.repository.find_by_doc_id_and_version(
+                        doc_id, self._extract_version()
+                    )
                 )
-            ) if doc_id != "<unknown>" else False
+                if doc_id != "<unknown>"
+                else False
+            )
             try:
                 records, extraction = await self.process_document(doc)
             except Exception as exc:  # noqa: BLE001 - 1件失敗で全体を止めません
+                if is_rate_limit_error(exc):
+                    logger.error(
+                        "Large shareholding batch aborted on rate limit (doc_id=%s): %s",
+                        doc_id,
+                        exc,
+                    )
+                    summary.failed_documents[doc_id] = str(exc)
+                    summary.failed_details[doc_id] = (type(exc).__name__, str(exc))
+                    await self._record_failure(doc, type(exc).__name__, str(exc))
+                    summary.stopped_early = True
+                    break
                 logger.exception("Large shareholding processing failed doc_id=%s", doc_id)
                 summary.failed_documents[doc_id] = str(exc)
+                summary.failed_details[doc_id] = (type(exc).__name__, str(exc))
+                await self._record_failure(doc, type(exc).__name__, str(exc))
                 continue
 
             summary.documents_processed += 1
@@ -312,6 +379,8 @@ class LargeShareholdingService:
                 summary.missing_by_doc[doc_id] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_documents[doc_id] = extraction.error
+                summary.failed_details[doc_id] = ("ExtractionError", extraction.error)
+                await self._record_failure(doc, "ExtractionError", extraction.error)
             if records and extraction.is_success:
                 if already_existed:
                     summary.records_skipped_duplicate += len(records)
@@ -324,6 +393,7 @@ class LargeShareholdingService:
         target_date: date,
         *,
         api_client: Any = None,
+        target_date_marker: Optional[date] = None,
     ) -> LargeShareholdingBatchResult:
         """指定日の書類一覧から大量保有報告書を拾って処理します.
 
@@ -333,6 +403,8 @@ class LargeShareholdingService:
         Args:
             target_date: 書類一覧APIの日付（提出日）
             api_client: テスト注入用クライアント（search_documents を持つこと）
+            target_date_marker: 失敗記録コールバックへ渡す対象日。
+                未指定時は ``target_date`` を使います。
 
         Returns:
             集計結果
@@ -344,7 +416,10 @@ class LargeShareholdingService:
 
             api_client = EdinetAPIClient()
         docs = await api_client.search_documents(target_date, doc_type=2)
+        marker = target_date_marker or target_date
         targets = [
-            d for d in docs if is_large_shareholding_doc(d) and not is_withdrawn(d)
+            {**d, "_target_date": marker.isoformat()}
+            for d in docs
+            if is_large_shareholding_doc(d) and not is_withdrawn(d)
         ]
         return await self.process_documents(targets)
