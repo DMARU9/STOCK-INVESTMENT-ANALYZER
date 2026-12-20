@@ -54,14 +54,19 @@ def normalize_sec_code5(sec_code: str) -> str:
     return code
 
 
-def extract_xbrl_filename(url: str) -> Optional[str]:
-    """やのしん/TDnet URLから XBRL ZIP ファイル名を取り出します.
+# 恒久アーカイブから取得できる文書の拡張子（XBRL ZIP と自己株式取得 PDF）。
+ARCHIVE_DOCUMENT_SUFFIXES = (".zip", ".xbrl", ".xml", ".pdf")
+
+
+def extract_archive_filename(url: str) -> Optional[str]:
+    """やのしん/TDnet URLから恒久アーカイブのファイル名を取り出します.
 
     ``https://webapi.yanoshin.jp/rd.php?https://www.release.tdnet.info/inbs/xxx.zip``
-    のようなラッパーURLにも対応します。
+    のようなラッパーURLにも対応します。XBRL ZIP のほか、自己株式取得開示の
+    PDF も対象です。
 
     Args:
-        url: 取得元の XBRL URL
+        url: 取得元の文書 URL
 
     Returns:
         ファイル名（例: ``081220261113580375.zip``）。取れない場合は None
@@ -77,9 +82,26 @@ def extract_xbrl_filename(url: str) -> Optional[str]:
     parsed = urlparse(target)
     path = parsed.path.rstrip("/")
     filename = path.rsplit("/", 1)[-1] if path else ""
-    if filename.lower().endswith((".zip", ".xbrl", ".xml")):
+    if filename.lower().endswith(ARCHIVE_DOCUMENT_SUFFIXES):
         return filename
     return None
+
+
+def extract_xbrl_filename(url: str) -> Optional[str]:
+    """やのしん/TDnet URLから XBRL ZIP ファイル名を取り出します.
+
+    PDF は対象外です（決算短信・業績修正の XBRL 取得用）。
+
+    Args:
+        url: 取得元の XBRL URL
+
+    Returns:
+        ファイル名（例: ``081220261113580375.zip``）。取れない場合は None
+    """
+    filename = extract_archive_filename(url)
+    if filename is None or filename.lower().endswith(".pdf"):
+        return None
+    return filename
 
 
 def build_jpx_archive_url(sec_code: str, filename: str) -> str:
@@ -98,6 +120,16 @@ def build_jpx_archive_url(sec_code: str, filename: str) -> str:
 def build_jpx_archive_url_from_source_url(sec_code: str, source_url: str) -> Optional[str]:
     """取得元 URL から JPX恒久 URL を構築します（取れない場合は None）."""
     filename = extract_xbrl_filename(source_url)
+    if not filename:
+        return None
+    return build_jpx_archive_url(sec_code, filename)
+
+
+def build_jpx_archive_document_url_from_source_url(
+    sec_code: str, source_url: str
+) -> Optional[str]:
+    """取得元 URL から JPX恒久 URL を構築します（PDF も対象。取れない場合は None）."""
+    filename = extract_archive_filename(source_url)
     if not filename:
         return None
     return build_jpx_archive_url(sec_code, filename)

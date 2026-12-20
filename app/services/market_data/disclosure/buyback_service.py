@@ -4,7 +4,13 @@
 ``document_url``（PDF）を取得し、``pdftotext -layout`` でテキスト化して
 抽出します（2026-12-15 実測）。
 
+- 取得元は JPX恒久アーカイブ（``https://www2.jpx.co.jp/disc/{code5}/{filename}``）
+  です。決算短信と同じアーカイブ経路に合わせ、TDnet の短期保持 URL には
+  依存しません。TDnet URL しか無い古いイベントは URL を構築できず、
+  失敗として記録されます。
 - 抽出できない開示・項目は欠損として集計し、黙って落としません。
+  失敗した開示イベントは disclosure_extraction_failure に記録され、
+  pending 判定から除外されます。
 - 訂正開示は新しい disclosure_event 行として追加され、開示レコードも
   新規行として追加されます（旧行は上書きしません）。
 """
@@ -21,11 +27,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.market_data.disclosure import (
     BUYBACK_EXTRACT_VERSION,
+    EXTRACT_KIND_BUYBACK,
     BuybackDisclosure,
     DisclosureEvent,
 )
 from app.repositories.market_data.disclosure.buyback_disclosure_repository import (
     BuybackDisclosureRepository,
+)
+from app.repositories.market_data.disclosure.disclosure_extraction_failure_repository import (
+    DisclosureExtractionFailureRepository,
 )
 from app.services.market_data.disclosure.buyback_extractor import (
     BuybackExtractionResult,
@@ -34,7 +44,9 @@ from app.services.market_data.disclosure.buyback_extractor import (
     extracted_to_buyback_kwargs,
     pdf_to_text_default,
 )
-from app.services.market_data.disclosure.forecast_revision_service import unwrap_tdnet_url
+from app.services.market_data.disclosure.jpx_archive_service import (
+    build_jpx_archive_document_url_from_source_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +132,26 @@ class BuybackService:
         self._sleep = sleep or asyncio.sleep
         self._pdf_to_text = pdf_to_text or pdf_to_text_default
         self.repository = BuybackDisclosureRepository(session)
+        self.failure_repository = DisclosureExtractionFailureRepository(session)
         self._last_fetch_at: Optional[float] = None
+
+    async def _record_failure(self, event: DisclosureEvent, error_message: str) -> None:
+        """抽出失敗を失敗記録テーブルへ追記します（1件失敗で全体を止めません）."""
+        if event.id is None:  # pragma: no cover - 保存済み前提
+            return
+        try:
+            await self.failure_repository.record_failure(
+                int(event.id),
+                EXTRACT_KIND_BUYBACK,
+                error_message,
+                extract_version=_CURRENT_EXTRACT_VERSION,
+                disclosed_at=event.disclosed_at,
+            )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 記録失敗で本処理を止めません
+            logger.exception(
+                "Failed to record extraction failure event_id=%s", event.id
+            )
 
     async def _throttle(self) -> None:
         """前回取得からの間隔が最低間隔以上になるよう待機します."""
@@ -133,22 +164,30 @@ class BuybackService:
                 await self._sleep(wait)
         self._last_fetch_at = time.monotonic()
 
-    async def _fetch_pdf(self, source_url: str) -> bytes:
-        """TDnet PDF を取得します（403/429 はレート制限例外）.
+    async def _fetch_pdf(self, sec_code: str, source_url: str) -> bytes:
+        """JPX恒久アーカイブから自己株式取得 PDF を取得します（403/429 はレート制限例外）.
+
+        取得元は TDnet の短期保持 URL ではなく、決算短信と同じ JPX恒久アーカイブ
+        （``https://www2.jpx.co.jp/disc/{code5}/{filename}``）です。TDnet URL
+        しか無い古いイベントは URL を構築できず失敗として記録されます。
 
         Raises:
             BuybackRateLimitError: 403/429 の場合
             RuntimeError: その他の取得失敗の場合
         """
-        url = unwrap_tdnet_url(source_url)
+        url = build_jpx_archive_document_url_from_source_url(sec_code, source_url)
+        if url is None:
+            raise RuntimeError(f"Cannot build JPX archive URL from source URL: {source_url!r}")
         await self._throttle()
         status, body = await self._fetch_bytes(url)
         if status in (403, 429):
-            raise BuybackRateLimitError(f"TDnet PDF rate limited: status={status} url={url}")
+            raise BuybackRateLimitError(
+                f"JPX archive PDF rate limited: status={status} url={url}"
+            )
         if status != 200:
-            raise RuntimeError(f"TDnet PDF fetch failed: status={status} url={url}")
+            raise RuntimeError(f"JPX archive PDF fetch failed: status={status} url={url}")
         if len(body) > self.max_bytes:
-            raise RuntimeError(f"TDnet PDF too large: {len(body)} bytes url={url}")
+            raise RuntimeError(f"JPX archive PDF too large: {len(body)} bytes url={url}")
         return body
 
     def _extract_version(self) -> str:
@@ -177,7 +216,7 @@ class BuybackService:
             result = BuybackExtractionResult(error="No document URL for disclosure event")
             return None, result
 
-        body = await self._fetch_pdf(event.document_url)
+        body = await self._fetch_pdf(event.sec_code, event.document_url)
         extraction = extract_buyback_from_pdf(
             body,
             title=event.title,
@@ -236,7 +275,8 @@ class BuybackService:
                 record, extraction = await self.process_event(event)
             except BuybackRateLimitError:
                 logger.warning(
-                    "TDnet PDF rate limit reached; stopping batch at event_id=%s", event.id
+                    "JPX archive PDF rate limit reached; stopping batch at event_id=%s",
+                    event.id,
                 )
                 summary.stopped_early = True
                 break
@@ -247,6 +287,7 @@ class BuybackService:
                     event.id,
                 )
                 summary.failed_events[int(event.id)] = str(exc)
+                await self._record_failure(event, str(exc))
                 continue
 
             summary.events_processed += 1
@@ -254,6 +295,7 @@ class BuybackService:
                 summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_events[int(event.id)] = extraction.error
+                await self._record_failure(event, extraction.error)
             # 処理前に既存行があった場合は重複排除として数えます（水増し防止）。
             if record is not None and extraction.is_success:
                 if already_existed:

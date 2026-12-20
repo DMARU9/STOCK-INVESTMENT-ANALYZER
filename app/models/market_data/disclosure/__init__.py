@@ -41,6 +41,13 @@ from .buyback_disclosure import (
     KIND_STATUS,
     BuybackDisclosure,
 )
+from .disclosure_extraction_failure import (
+    ALL_EXTRACT_KINDS,
+    EXTRACT_KIND_BUYBACK,
+    EXTRACT_KIND_EARNINGS_SUMMARY,
+    EXTRACT_KIND_FORECAST_REVISION,
+    DisclosureExtractionFailure,
+)
 from .forecast_revision import (
     FORECAST_REVISION_EXTRACT_VERSION,
     ForecastRevision,
@@ -90,6 +97,11 @@ __all__ = [
     "KIND_STATUS",
     "BuybackDisclosure",
     "ForecastRevision",
+    "ALL_EXTRACT_KINDS",
+    "EXTRACT_KIND_BUYBACK",
+    "EXTRACT_KIND_EARNINGS_SUMMARY",
+    "EXTRACT_KIND_FORECAST_REVISION",
+    "DisclosureExtractionFailure",
     "ALL_REPORT_KINDS",
     "LARGE_SHAREHOLDING_EXTRACT_VERSION",
     "REPORT_KIND_CHANGE",

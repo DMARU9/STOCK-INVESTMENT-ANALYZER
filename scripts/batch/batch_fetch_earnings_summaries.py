@@ -12,6 +12,11 @@ Summary Inline XBRL から数値を抽出して earnings_summary_snapshot へ
     python -m scripts.batch.batch_fetch_earnings_summaries \
         --mode sec-code --sec-code 7522
 
+    # 対象期間の下限（開示日ベース）を指定して未処理イベントを処理
+    # （JPX恒久アーカイブは2021年11月分以降が取得可能）
+    python -m scripts.batch.batch_fetch_earnings_summaries \
+        --mode pending --min-disclosed-date 2021-11-01
+
     # 指定イベントIDを処理
     python -m scripts.batch.batch_fetch_earnings_summaries \
         --mode event-id --event-id 12345
@@ -21,19 +26,27 @@ Summary Inline XBRL から数値を抽出して earnings_summary_snapshot へ
       件数と時間帯を確認してください（最低0.5秒間隔、403/429で停止）。
     - 生 XBRL ZIP は --raw-dir（既定: EARNINGS_XBRL_RAW_DIR）に保存されます。
     - 欠損（抽出できない項目）は missing_* としてログ・標準出力に集計されます。
+    - 抽出に失敗したイベントは disclosure_extraction_failure に記録され、
+      pending 判定から除外されます（再試行するには失敗記録を削除します）。
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models.market_data.disclosure import CATEGORY_EARNINGS, DisclosureEvent
+from app.models.market_data.disclosure import (
+    CATEGORY_EARNINGS,
+    EXTRACT_KIND_EARNINGS_SUMMARY,
+    DisclosureEvent,
+    DisclosureExtractionFailure,
+)
 from app.services.market_data.disclosure.earnings_summary_service import EarningsSummaryService
 from app.services.market_data.disclosure.jpx_archive_service import (
     MIN_INTERVAL_SECONDS,
@@ -88,6 +101,14 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=None,
         help="生 XBRL ZIP の保存先。未指定時は EARNINGS_XBRL_RAW_DIR 設定",
     )
+    parser.add_argument(
+        "--min-disclosed-date",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="対象期間の下限（開示日ベース）。指定日より前の開示は処理しません"
+        "（pending / sec-code モードに適用）",
+    )
     args = parser.parse_args(argv)
     if args.mode == "sec-code" and args.sec_code is None:
         parser.error("--mode sec-code requires --sec-code")
@@ -98,6 +119,14 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     return args
 
 
+def _min_disclosed_at(args: argparse.Namespace) -> Optional[datetime]:
+    """``--min-disclosed-date`` を開示日時の下限（当日0時）に変換します."""
+    min_date = getattr(args, "min_disclosed_date", None)
+    if min_date is None:
+        return None
+    return datetime.combine(min_date, time.min)
+
+
 async def _load_events(session: AsyncSession, args: argparse.Namespace) -> list[DisclosureEvent]:
     """処理対象イベントを読み込みます."""
     if args.mode == "event-id":
@@ -106,34 +135,51 @@ async def _load_events(session: AsyncSession, args: argparse.Namespace) -> list[
         )
         event = result.scalar_one_or_none()
         return [event] if event is not None else []
+    min_disclosed_at = _min_disclosed_at(args)
     if args.mode == "sec-code":
+        stmt = select(DisclosureEvent).where(
+            DisclosureEvent.sec_code == args.sec_code,
+            DisclosureEvent.category == CATEGORY_EARNINGS,
+        )
+        if min_disclosed_at is not None:
+            stmt = stmt.where(DisclosureEvent.disclosed_at >= min_disclosed_at)
         result = await session.execute(
-            select(DisclosureEvent)
-            .where(
-                DisclosureEvent.sec_code == args.sec_code,
-                DisclosureEvent.category == CATEGORY_EARNINGS,
-            )
-            .order_by(DisclosureEvent.disclosed_at.asc())
-            .limit(args.limit)
+            stmt.order_by(DisclosureEvent.disclosed_at.asc()).limit(args.limit)
         )
         return list(result.scalars().all())
-    # pending: earnings かつ XBRL URL あり、かつスナップショット未作成のもの。
-    # スナップショット有無はサブクエリで判定します。
+    # pending: earnings かつ XBRL URL あり、かつスナップショット未作成、
+    # かつ失敗記録の無いもの。スナップショット有無・失敗有無はサブクエリで判定します。
     from app.models.market_data.disclosure import EarningsSummarySnapshot
 
-    result = await session.execute(
-        select(DisclosureEvent)
+    stmt = select(DisclosureEvent).where(
+        DisclosureEvent.category == CATEGORY_EARNINGS,
+        DisclosureEvent.xbrl_url.isnot(None),
+        ~select(EarningsSummarySnapshot.id)
+        .where(EarningsSummarySnapshot.disclosure_event_id == DisclosureEvent.id)
+        .exists(),
+        ~select(DisclosureExtractionFailure.id)
         .where(
-            DisclosureEvent.category == CATEGORY_EARNINGS,
-            DisclosureEvent.xbrl_url.isnot(None),
-            ~select(EarningsSummarySnapshot.id)
-            .where(EarningsSummarySnapshot.disclosure_event_id == DisclosureEvent.id)
-            .exists(),
+            DisclosureExtractionFailure.disclosure_event_id == DisclosureEvent.id,
+            DisclosureExtractionFailure.extract_kind == EXTRACT_KIND_EARNINGS_SUMMARY,
         )
-        .order_by(DisclosureEvent.disclosed_at.asc())
-        .limit(args.limit)
+        .exists(),
+    )
+    if min_disclosed_at is not None:
+        stmt = stmt.where(DisclosureEvent.disclosed_at >= min_disclosed_at)
+    result = await session.execute(
+        stmt.order_by(DisclosureEvent.disclosed_at.asc()).limit(args.limit)
     )
     return list(result.scalars().all())
+
+
+async def _failed_total(session: AsyncSession) -> int:
+    """この抽出の失敗記録の累計件数を返します（後から数えられるようにするため）."""
+    from app.repositories.market_data.disclosure import (
+        DisclosureExtractionFailureRepository,
+    )
+
+    counts = await DisclosureExtractionFailureRepository(session).count_by_kind()
+    return counts.get(EXTRACT_KIND_EARNINGS_SUMMARY, 0)
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -158,7 +204,8 @@ async def _run(args: argparse.Namespace) -> int:
     async with session_maker() as session:
         events = await _load_events(session, args)
         if not events:
-            print("processed=0 inserted=0 missing=0 errors=0")
+            failed_total = await _failed_total(session)
+            print(f"processed=0 inserted=0 missing=0 errors=0 failed_recorded={failed_total}")
             return 0
         archive_service = JpxArchiveService(
             min_interval_seconds=min_interval,
@@ -181,11 +228,13 @@ async def _run(args: argparse.Namespace) -> int:
             result.error_count,
             result.stopped_early,
         )
+        failed_total = await _failed_total(session)
         print(
             f"processed={result.events_processed} inserted={result.snapshots_inserted} "
             f"missing_events={len(result.missing_by_event)} "
             f"missing_fields={result.missing_total_count} "
-            f"errors={result.error_count} stopped_early={result.stopped_early}"
+            f"errors={result.error_count} stopped_early={result.stopped_early} "
+            f"failed_recorded={failed_total}"
         )
         for event_id, fields in sorted(result.missing_by_event.items()):
             print(f"missing event_id={event_id} fields={','.join(fields)}")
