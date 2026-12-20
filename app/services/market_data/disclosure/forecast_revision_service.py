@@ -21,9 +21,13 @@ import aiohttp
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.market_data.disclosure import (
+    EXTRACT_KIND_FORECAST_REVISION,
     FORECAST_REVISION_EXTRACT_VERSION,
     DisclosureEvent,
     ForecastRevision,
+)
+from app.repositories.market_data.disclosure.disclosure_extraction_failure_repository import (
+    DisclosureExtractionFailureRepository,
 )
 from app.repositories.market_data.disclosure.forecast_revision_repository import (
     ForecastRevisionRepository,
@@ -129,7 +133,26 @@ class ForecastRevisionService:
         self._fetch_bytes = fetch_bytes or _default_fetch_bytes
         self._sleep = sleep or asyncio.sleep
         self.repository = ForecastRevisionRepository(session)
+        self.failure_repository = DisclosureExtractionFailureRepository(session)
         self._last_fetch_at: Optional[float] = None
+
+    async def _record_failure(self, event: DisclosureEvent, error_message: str) -> None:
+        """抽出失敗を失敗記録テーブルへ追記します（1件失敗で全体を止めません）."""
+        if event.id is None:  # pragma: no cover - 保存済み前提
+            return
+        try:
+            await self.failure_repository.record_failure(
+                int(event.id),
+                EXTRACT_KIND_FORECAST_REVISION,
+                error_message,
+                extract_version=_CURRENT_EXTRACT_VERSION,
+                disclosed_at=event.disclosed_at,
+            )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 記録失敗で本処理を止めません
+            logger.exception(
+                "Failed to record extraction failure event_id=%s", event.id
+            )
 
     async def _throttle(self) -> None:
         """前回取得からの間隔が最低間隔以上になるよう待機します."""
@@ -255,6 +278,7 @@ class ForecastRevisionService:
                     event.id,
                 )
                 summary.failed_events[int(event.id)] = str(exc)
+                await self._record_failure(event, str(exc))
                 continue
 
             summary.events_processed += 1
@@ -262,6 +286,7 @@ class ForecastRevisionService:
                 summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_events[int(event.id)] = extraction.error
+                await self._record_failure(event, extraction.error)
             # 処理前に既存行があった場合は重複排除として数えます（水増し防止）。
             if record is not None and extraction.is_success:
                 if already_existed:

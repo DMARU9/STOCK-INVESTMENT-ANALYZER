@@ -17,7 +17,15 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.market_data.disclosure import DisclosureEvent, EarningsSummarySnapshot
+from app.models.market_data.disclosure import (
+    EXTRACT_KIND_EARNINGS_SUMMARY,
+    EXTRACT_VERSION,
+    DisclosureEvent,
+    EarningsSummarySnapshot,
+)
+from app.repositories.market_data.disclosure.disclosure_extraction_failure_repository import (
+    DisclosureExtractionFailureRepository,
+)
 from app.repositories.market_data.disclosure.earnings_summary_snapshot_repository import (
     EarningsSummarySnapshotRepository,
 )
@@ -69,6 +77,25 @@ class EarningsSummaryService:
         self.session = session
         self.archive_service = archive_service
         self.repository = EarningsSummarySnapshotRepository(session)
+        self.failure_repository = DisclosureExtractionFailureRepository(session)
+
+    async def _record_failure(self, event: DisclosureEvent, error_message: str) -> None:
+        """抽出失敗を失敗記録テーブルへ追記します（1件失敗で全体を止めません）."""
+        if event.id is None:  # pragma: no cover - 保存済み前提
+            return
+        try:
+            await self.failure_repository.record_failure(
+                int(event.id),
+                EXTRACT_KIND_EARNINGS_SUMMARY,
+                error_message,
+                extract_version=EXTRACT_VERSION,
+                disclosed_at=event.disclosed_at,
+            )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 記録失敗で本処理を止めません
+            logger.exception(
+                "Failed to record extraction failure event_id=%s", event.id
+            )
 
     async def process_event(
         self, event: DisclosureEvent
@@ -150,6 +177,7 @@ class EarningsSummaryService:
                     event.id,
                 )
                 summary.failed_events[int(event.id)] = str(exc)
+                await self._record_failure(event, str(exc))
                 continue
 
             summary.events_processed += 1
@@ -157,6 +185,7 @@ class EarningsSummaryService:
                 summary.missing_by_event[int(event.id)] = list(extraction.missing_fields)
             if extraction.error:
                 summary.failed_events[int(event.id)] = extraction.error
+                await self._record_failure(event, extraction.error)
             if snapshot is not None and extraction.is_success:
                 summary.snapshots_inserted += 1
         return summary
