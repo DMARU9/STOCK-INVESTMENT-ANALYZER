@@ -142,3 +142,47 @@ def test_extract_missing_name_counts_dropped() -> None:
     # 落とした保有者は欠損として集計される（無言ではない）
     assert result.report.dropped_holder_count == 1
     assert any(m.startswith("filer_name[") for m in result.missing_fields)
+
+
+def test_extract_real_edinet_format_zip() -> None:
+    """Real EDINET type=1 format: PublicDoc has header/honbun *_ixbrl.htm and a .xbrl."""
+    result = extract_shareholding_from_zip(_read("real_edinet_format.zip"), doc_type_code="350")
+    assert result.is_success, result.error
+    assert result.report is not None
+    r = result.report
+    # .xbrl から抽出できていること
+    assert r.source_document is not None
+    assert r.source_document.lower().endswith(".xbrl")
+    # 証券コードは5桁でも先頭4桁に正規化
+    assert r.sec_code == "3665"
+    assert r.obligation_date == date(2026, 12, 12)
+    assert r.report_kind == "change"
+    assert r.is_new is False
+    assert r.change_reason == "保有割合が1%以上増加したため"
+    # 提出者が複数名取れること
+    assert len(r.shareholders) == 2
+    by_name = {h.filer_name: h for h in r.shareholders}
+    filer = by_name["サンプル投資顧問株式会社"]
+    assert filer.filer_edinet_code == "E12345"
+    assert filer.is_corporation is True
+    assert filer.holding_ratio == pytest.approx(0.067)
+    assert filer.previous_holding_ratio == pytest.approx(0.055)
+    assert filer.holding_shares == 1_340_000
+    assert filer.purpose == "純投資および状況に応じた重要提案行為等"
+    joint = by_name["山田太郎"]
+    assert joint.is_corporation is False
+    assert joint.holding_ratio == pytest.approx(0.0123)
+    assert joint.previous_holding_ratio == pytest.approx(0.005)
+    assert joint.holding_shares == 246_000
+    assert joint.purpose == "純投資"
+    # 保有割合が両者で取れている
+    assert all(h.holding_ratio is not None for h in r.shareholders)
+
+
+def test_real_format_prefers_xbrl_over_ixbrl() -> None:
+    """Real format ZIP prefers .xbrl over split *_ixbrl.htm files."""
+    result = extract_shareholding_from_zip(_read("real_edinet_format.zip"), doc_type_code="350")
+    assert result.is_success
+    assert result.report is not None
+    assert result.report.source_document is not None
+    assert result.report.source_document.endswith(".xbrl")
