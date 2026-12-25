@@ -71,8 +71,6 @@ from app.services.market_data.disclosure.earnings_summary_extractor import (
     ExtractionError,
     _Context,
     _collect_contexts,
-    _collect_facts,
-    _find_text_fact,
     _is_nil,
     _local,
     _parse_date,
@@ -81,7 +79,14 @@ from app.services.market_data.disclosure.earnings_summary_extractor import (
 )
 
 # 提出者ごとのディメンション軸（提出者・共同保有者の判別用）。
-HOLDER_AXIS = "LargeVolumeHolderAxis"
+# 実物の EDINET タクソノミでは FilersLargeVolumeHoldersAndJointHoldersAxis が
+# 使われる。旧フィクスチャ（軸名 LargeVolumeHolderAxis）との後方互換も維持する。
+HOLDER_AXES = (
+    "FilersLargeVolumeHoldersAndJointHoldersAxis",
+    "LargeVolumeHolderAxis",
+)
+# 後方互換のため単数名も残す（外部参照があれば壊さない）。
+HOLDER_AXIS = HOLDER_AXES[0]
 
 # 表紙・発行者要素（軸無しコンテキストで提出されます）。
 CONCEPT_ISSUER_NAME = "NameOfIssuer"
@@ -164,8 +169,45 @@ class LargeShareholdingExtractionResult:
         return len(self.missing_fields)
 
 
+def _is_shareholding_xbrl_name(name: str) -> bool:
+    """大量保有報告書 ZIP 内の通常 XBRL（.xbrl）候補かどうか判定します."""
+    return name.lower().endswith(".xbrl")
+
+
+def _is_shareholding_ixbrl_name(name: str) -> bool:
+    """Inline XBRL（表紙/本文）の候補かどうか判定します.
+
+    実物は *_ixbrl.htm（アンダースコア）、旧フィクスチャは *-ixbrl.htm（ハイフン）。
+    """
+    lower = name.lower()
+    return lower.endswith("_ixbrl.htm") or lower.endswith("-ixbrl.htm")
+
+
+def _select_shareholding_document(names: list[str]) -> tuple[Optional[str], str]:
+    """抽出対象文書名を選びます.
+
+    Returns:
+        (選択した文書名, 種別 'xbrl'|'ixbrl')。見つからなければ (None, '')。
+    """
+    xbrl_candidates = [n for n in names if _is_shareholding_xbrl_name(n)]
+    if xbrl_candidates:
+        public = [n for n in xbrl_candidates if "/publicdoc/" in n.lower()]
+        pool = public or xbrl_candidates
+        return sorted(pool)[0], "xbrl"
+    ixbrl_candidates = [n for n in names if _is_shareholding_ixbrl_name(n)]
+    if ixbrl_candidates:
+        public = [n for n in ixbrl_candidates if "/publicdoc/" in n.lower()]
+        pool = public or ixbrl_candidates
+        # 分割実物では本文（honbun）を優先
+        honbun = [n for n in pool if "honbun" in n.lower().rsplit("/", 1)[-1]]
+        if honbun:
+            return sorted(honbun)[0], "ixbrl"
+        return sorted(pool)[0], "ixbrl"
+    return None, ""
+
+
 def _load_shareholding_ixbrl(zip_bytes: bytes) -> tuple[str, ET.Element]:
-    """大量保有報告書 ZIP から Inline XBRL を読み込みます.
+    """大量保有報告書 ZIP から XBRL（通常XBRL優先）を読み込みます.
 
     Returns:
         (ZIP 内文書名, ルート要素)
@@ -180,12 +222,13 @@ def _load_shareholding_ixbrl(zip_bytes: bytes) -> tuple[str, ET.Element]:
     total = sum(info.file_size for info in archive.infolist())
     if total > MAX_TOTAL_UNCOMPRESSED:
         raise ExtractionError(f"XBRL ZIP too large after expansion: {total} bytes")
-    candidates = [
-        name for name in archive.namelist() if name.lower().endswith("-ixbrl.htm")
-    ]
-    if not candidates:
-        raise ExtractionError("Large shareholding Inline XBRL not found in archive")
-    name = sorted(candidates)[0]
+
+    name, _kind = _select_shareholding_document(archive.namelist())
+    if name is None:
+        raise ExtractionError(
+            "Large shareholding XBRL not found in archive "
+            "(expected *.xbrl or *_ixbrl.htm/-ixbrl.htm)"
+        )
     info = archive.getinfo(name)
     if info.file_size > MAX_MEMBER_UNCOMPRESSED:
         raise ExtractionError(f"Large shareholding document too large: {info.file_size} bytes")
@@ -193,7 +236,7 @@ def _load_shareholding_ixbrl(zip_bytes: bytes) -> tuple[str, ET.Element]:
     try:
         root = ET.fromstring(data.decode("utf-8-sig"))
     except ET.ParseError as exc:
-        raise ExtractionError(f"Failed to parse Inline XBRL: {exc}") from exc
+        raise ExtractionError(f"Failed to parse XBRL document: {exc}") from exc
     return name, root
 
 
@@ -239,8 +282,79 @@ def _parse_ratio_percent(elem: ET.Element) -> Optional[float]:
 
 
 def _holder_member_of(ctx: _Context) -> Optional[str]:
-    """コンテキストから提出者を表すメンバー名を取り出します（軸無しは None）."""
-    return ctx.dims.get(HOLDER_AXIS)
+    """コンテキストから提出者を表すメンバー名を取り出します（軸無しは None）.
+
+    実物 EDINET は FilersLargeVolumeHoldersAndJointHoldersAxis、旧フィクスチャは
+    LargeVolumeHolderAxis を使うため、既知の軸名を順に探します。
+    """
+    for axis in HOLDER_AXES:
+        member = ctx.dims.get(axis)
+        if member is not None:
+            return member
+    return None
+
+
+def _fact_concept_and_ref(elem: ET.Element) -> tuple[Optional[str], Optional[str]]:
+    """Return (concept_local_name, contextRef) for a fact element.
+
+    Supports:
+    - Inline XBRL: ix:nonFraction/ix:nonNumeric name="pfx:Foo" -> ("Foo", ref)
+    - Plain XBRL (.xbrl): <pfx:Foo contextRef="..."> -> ("Foo", ref)
+    """
+    ref = elem.get("contextRef")
+    if not ref:
+        return None, None
+    tag = _local(elem.tag)
+    if tag in ("nonFraction", "nonNumeric"):
+        name = elem.get("name") or ""
+        concept = _local(name) if name else None
+        return concept, ref
+    if tag in {
+        "context", "unit", "entity", "period", "segment", "scenario",
+        "identifier", "instant", "startDate", "endDate",
+        "explicitMember", "typedMember", "divide", "numerator", "denominator",
+        "measure", "schemaRef", "roleRef", "arcroleRef", "footnoteLink",
+    }:
+        return None, None
+    return tag, ref
+
+
+def _collect_facts(
+    root: ET.Element, contexts: dict[str, _Context]
+) -> dict[tuple[str, str], ET.Element]:
+    """Build (concept_local_name, contextRef) -> fact element map.
+
+    Supports both Inline XBRL (ix:nonFraction/ix:nonNumeric) and plain XBRL (.xbrl).
+    Keeps the first occurrence for duplicate keys.
+    """
+    facts: dict[tuple[str, str], ET.Element] = {}
+    for elem in root.iter():
+        concept, ref = _fact_concept_and_ref(elem)
+        if not concept or not ref:
+            continue
+        key = (concept, ref)
+        if key not in facts:
+            facts[key] = elem
+    return facts
+
+
+def _find_text_fact(
+    root: ET.Element, contexts: dict[str, _Context], concept: str
+) -> Optional[str]:
+    """Find a text fact by concept local name (axis-free/any context).
+
+    Supports both Inline XBRL nonNumeric and plain XBRL element-name facts.
+    """
+    for elem in root.iter():
+        elem_concept, _ref = _fact_concept_and_ref(elem)
+        if elem_concept != concept:
+            continue
+        if _is_nil(elem):
+            continue
+        fact_text = "".join(elem.itertext()).strip()
+        if fact_text:
+            return fact_text
+    return None
 
 
 def _find_fact_for_member(
@@ -279,23 +393,26 @@ def _find_text_for_member(
     *,
     member: Optional[str],
 ) -> Optional[str]:
-    """指定メンバーに属する nonNumeric テキスト fact を探します."""
+    """指定メンバーに属するテキスト fact を探します.
+
+    Inline XBRL の nonNumeric と通常XBRL（要素名=concept）の両方に対応します。
+    """
     for elem in root.iter():
-        if _local(elem.tag) != "nonNumeric":
-            continue
-        if _local(elem.get("name") or "") != concept:
+        elem_concept, ref = _fact_concept_and_ref(elem)
+        if elem_concept != concept:
             continue
         if _is_nil(elem):
             continue
-        ref = elem.get("contextRef") or ""
+        if not ref:
+            continue
         ctx = contexts.get(ref)
         if ctx is None:
             continue
         if _holder_member_of(ctx) != member:
             continue
-        text = "".join(elem.itertext()).strip()
-        if text:
-            return text
+        fact_text = "".join(elem.itertext()).strip()
+        if fact_text:
+            return fact_text
     return None
 
 
