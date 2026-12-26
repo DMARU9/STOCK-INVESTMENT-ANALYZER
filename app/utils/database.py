@@ -163,25 +163,15 @@ def create_engine() -> AsyncEngine:
         # SQLite は並行書き込みで "database is locked" になりやすいため、
         # 接続レベルの待機(timeout/busy_timeout)を設定する。
         # 既定30秒: 定時バッチ等の短い書き込みと並走しても待って解消できるようにする。
-        busy_timeout_ms = 30000
+        # busy_timeout 互換: Python sqlite3 の timeout 自体が、ロック時に最大 timeout
+        # 秒待ってから OperationalError を出す仕様であり、SQL PRAGMA busy_timeout
+        # と実質同等に機能する。WAL / synchronous=NORMAL は本PRでは採用しない
+        # （切り離し）。必要なら別 PR で event listener 等により導入する。
         engine_kwargs["connect_args"] = {
-            "timeout": busy_timeout_ms / 1000,
+            "timeout": 30,
         }
 
     engine = create_async_engine(database_url, **engine_kwargs)
-
-    if database_url.startswith("sqlite"):
-        from sqlalchemy import event
-
-        @event.listens_for(engine.sync_engine, "connect")
-        def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
-            cursor = dbapi_connection.cursor()
-            try:
-                cursor.execute("PRAGMA busy_timeout = 30000")
-                cursor.execute("PRAGMA journal_mode = WAL")
-                cursor.execute("PRAGMA synchronous = NORMAL")
-            finally:
-                cursor.close()
 
     # 接続情報は最小限のみログ出力する（認証情報は含めない）
     # DBパスや接続先ホストの有無のみを記録する
