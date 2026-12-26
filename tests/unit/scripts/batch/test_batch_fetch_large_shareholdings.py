@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.models.core.base import Base
@@ -361,3 +362,147 @@ async def test_run_records_document_failures_in_failure_table(db_session) -> Non
     assert ledger is not None
     assert ledger.status == LEDGER_STATUS_FAILED
     assert ledger.documents_failed == 1
+
+@pytest.mark.asyncio
+async def test_run_with_db_lock_retry_reapplies_operation_on_locked_commit(
+    db_session,
+) -> None:
+    """commit の database is locked で rollback 後に operation から再適用される。"""
+    session, maker = db_session
+    from app.repositories.market_data.disclosure.large_shareholding_fetch_ledger_repository import (
+        LargeShareholdingFetchLedgerRepository,
+    )
+
+    repo = LargeShareholdingFetchLedgerRepository(session)
+    real_commit = session.commit
+    attempts = {"n": 0}
+
+    async def _flaky_commit():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise OperationalError("BEGIN", {}, Exception("database is locked"))
+        return await real_commit()
+
+    async def _save() -> None:
+        await repo.upsert_day(
+            date(2026, 12, 20),
+            status=LEDGER_STATUS_SUCCESS,
+            documents_total=3,
+            documents_processed=2,
+            records_inserted=5,
+            records_skipped_duplicate=1,
+            documents_failed=0,
+            error_message=None,
+        )
+
+    with patch.object(mod.asyncio, "sleep", return_value=None):
+        with patch.object(session, "commit", side_effect=_flaky_commit):
+            await mod._run_with_db_lock_retry(
+                session, label="test-lock-commit", operation=_save
+            )
+
+    assert attempts["n"] == 2
+
+    # 別セッションで読み直し、rollback で消えた保留分が再適用されて保存されていることを確認する。
+    async with maker() as check:
+        row = await check.scalar(
+            select(LargeShareholdingFetchLedger).where(
+                LargeShareholdingFetchLedger.target_date == date(2026, 12, 20)
+            )
+        )
+    assert row is not None
+    assert row.status == LEDGER_STATUS_SUCCESS
+    assert row.documents_total == 3
+    assert row.documents_processed == 2
+    assert row.records_inserted == 5
+    assert row.records_skipped_duplicate == 1
+    assert row.documents_failed == 0
+    assert row.error_message is None
+
+
+@pytest.mark.asyncio
+async def test_run_with_db_lock_retry_reapplies_operation_on_locked_flush(
+    db_session,
+) -> None:
+    """upsert_day 内の flush で database is locked が起きても再適用して保存される。
+
+    実セッション＋実データで検証する（attempt回数だけを見ない）。
+    """
+    session, maker = db_session
+    from app.repositories.market_data.disclosure.large_shareholding_fetch_ledger_repository import (
+        LargeShareholdingFetchLedgerRepository,
+    )
+
+    repo = LargeShareholdingFetchLedgerRepository(session)
+    real_flush = session.flush
+    attempts = {"n": 0}
+
+    async def _flaky_flush(*args, **kwargs):
+        attempts["n"] += 1
+        # 1回目の upsert_day が呼ぶ flush だけを失敗させる。
+        if attempts["n"] == 1:
+            raise OperationalError("INSERT", {}, Exception("database is locked"))
+        return await real_flush(*args, **kwargs)
+
+    async def _save() -> None:
+        await repo.upsert_day(
+            date(2023, 5, 20),
+            status=LEDGER_STATUS_FAILED,
+            documents_total=10,
+            documents_processed=4,
+            records_inserted=2,
+            records_skipped_duplicate=1,
+            documents_failed=1,
+            error_message="S100TEST: ExtractionError",
+        )
+
+    with patch.object(mod.asyncio, "sleep", return_value=None):
+        with patch.object(session, "flush", side_effect=_flaky_flush):
+            await mod._run_with_db_lock_retry(
+                session, label="test-lock-flush", operation=_save
+            )
+
+    assert attempts["n"] >= 2
+
+    # 実DBを読み直して、台帳行が正しい値で保存されていることを確認する。
+    async with maker() as check:
+        row = await check.scalar(
+            select(LargeShareholdingFetchLedger).where(
+                LargeShareholdingFetchLedger.target_date == date(2023, 5, 20)
+            )
+        )
+    assert row is not None
+    assert row.status == LEDGER_STATUS_FAILED
+    assert row.documents_total == 10
+    assert row.documents_processed == 4
+    assert row.records_inserted == 2
+    assert row.records_skipped_duplicate == 1
+    assert row.documents_failed == 1
+    assert row.error_message == "S100TEST: ExtractionError"
+
+
+@pytest.mark.asyncio
+async def test_run_with_db_lock_retry_rolls_back_before_reraise(db_session) -> None:
+    """ロック以外のエラーでも rollback して PendingRollbackError を連鎖させない。"""
+    session, maker = db_session
+    from app.repositories.market_data.disclosure.large_shareholding_fetch_ledger_repository import (
+        LargeShareholdingFetchLedgerRepository,
+    )
+
+    repo = LargeShareholdingFetchLedgerRepository(session)
+
+    async def _save_then_boom() -> None:
+        await repo.upsert_day(date(2026, 12, 21), status=LEDGER_STATUS_SUCCESS)
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await mod._run_with_db_lock_retry(
+            session, label="test-boom", operation=_save_then_boom
+        )
+
+    # rollback 済みのため、途中で add した行は残らない。
+    async with maker() as check:
+        result = await check.scalar(
+            select(func.count()).select_from(LargeShareholdingFetchLedger)
+        )
+    assert result == 0

@@ -6,8 +6,10 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from unittest.mock import patch
 import pytest_asyncio
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.models.core.base import Base
@@ -303,3 +305,50 @@ async def test_process_documents_records_extraction_failure(session: AsyncSessio
     assert summary.documents_processed == 1
     assert summary.error_count == 1
     assert recorded and recorded[0] == ("S400001AAA", "ExtractionError")
+
+
+@pytest.mark.asyncio
+async def test_process_document_retries_on_database_locked(session: AsyncSession) -> None:
+    """書類保存時の database is locked を再試行し、最終的に追記できる。"""
+    calls = {"n": 0}
+    real_commit = session.commit
+
+    async def _flaky_commit():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OperationalError("COMMIT", {}, Exception("database is locked"))
+        return await real_commit()
+
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    session.commit = _flaky_commit  # type: ignore[method-assign]
+    with patch("app.services.market_data.disclosure.large_shareholding_service.asyncio.sleep", return_value=None):
+        records, extraction = await service.process_document(_doc("S900001AAA"))
+
+    assert extraction.is_success
+    assert len(records) == 1
+    assert calls["n"] == 2
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_process_document_rolls_back_then_reraises_non_lock_error(session: AsyncSession) -> None:
+    """ロック以外の commit エラーでは rollback して例外を上げ、後続操作が継続可能。"""
+
+    async def _boom():
+        raise RuntimeError("commit boom")
+
+    async def _fetch(doc_id: str) -> bytes:
+        return _zip("initial_new.zip")
+
+    service = LargeShareholdingService(session, fetch_zip=_fetch)
+    session.commit = _boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="commit boom"):
+        await service.process_document(_doc("S900002AAA"))
+
+    # rollback 済みなので同一セッションで後続クエリが実行できる
+    total = await session.scalar(select(func.count()).select_from(LargeShareholdingEvent))
+    assert total == 0

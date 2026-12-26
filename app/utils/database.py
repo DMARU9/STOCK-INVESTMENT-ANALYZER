@@ -159,6 +159,17 @@ def create_engine() -> AsyncEngine:
                 "max_overflow": settings.DB_MAX_OVERFLOW,
             }
         )
+    else:
+        # SQLite は並行書き込みで "database is locked" になりやすいため、
+        # 接続レベルの待機(timeout/busy_timeout)を設定する。
+        # 既定30秒: 定時バッチ等の短い書き込みと並走しても待って解消できるようにする。
+        # busy_timeout 互換: Python sqlite3 の timeout 自体が、ロック時に最大 timeout
+        # 秒待ってから OperationalError を出す仕様であり、SQL PRAGMA busy_timeout
+        # と実質同等に機能する。WAL / synchronous=NORMAL は本PRでは採用しない
+        # （切り離し）。必要なら別 PR で event listener 等により導入する。
+        engine_kwargs["connect_args"] = {
+            "timeout": 30,
+        }
 
     engine = create_async_engine(database_url, **engine_kwargs)
 

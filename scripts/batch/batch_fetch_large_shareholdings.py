@@ -86,23 +86,36 @@ def _is_db_lock_error(exc: BaseException) -> bool:
     return "database is locked" in msg or "database is busy" in msg
 
 
-async def _commit_with_retry(session: AsyncSession, *, label: str) -> None:
-    """commit を DB ロック時に待機・再試行します."""
+async def _run_with_db_lock_retry(
+    session: AsyncSession,
+    *,
+    label: str,
+    operation,
+) -> None:
+    """DB ロック時に rollback して操作を再適用し、commit まで再試行します.
+
+    ``operation`` は台帳/失敗記録の upsert・add・flush など、commit 前に必要な
+    保留変更を組み立てる非同期 callable です。SQLite の database is locked は
+    flush または commit で発生しうるため、ロック時は rollback で保留変更を
+    破棄したうえで ``operation`` からやり直して commit します。
+    """
     for attempt in range(1, _DB_LOCK_MAX_ATTEMPTS + 1):
         try:
+            await operation()
             await session.commit()
             return
         except Exception as exc:  # noqa: BLE001 - lock判定のため広く捕捉
+            await session.rollback()
             if not _is_db_lock_error(exc) or attempt >= _DB_LOCK_MAX_ATTEMPTS:
                 raise
-            await session.rollback()
-            wait = _DB_LOCK_BASE_SLEEP_SECONDS * attempt
+            wait = min(_DB_LOCK_BASE_SLEEP_SECONDS * (2 ** (attempt - 1)), 8.0)
             logger.warning(
-                "DB locked on commit (%s). retrying in %.1fs (%s/%s)",
+                "DB locked (%s). retrying in %.1fs (%s/%s): %s",
                 label,
                 wait,
                 attempt,
                 _DB_LOCK_MAX_ATTEMPTS,
+                exc,
             )
             await asyncio.sleep(wait)
 
@@ -287,22 +300,34 @@ async def _run(args: argparse.Namespace) -> int:
 
                 logger.exception("Date processing failed date=%s", target_date)
                 try:
-                    await failure_repo.record_failure(
-                        target_date=target_date,
-                        doc_id="BATCH",
-                        error_type=type(exc).__name__,
-                        error_message=_truncate(str(exc)),
+                    # DBロック/OperationalError でセッションが invalid になっていても
+                    # PendingRollbackError を連鎖させないよう先に rollback する。
+                    await session.rollback()
+
+                    async def _save_day_error() -> None:
+                        await failure_repo.record_failure(
+                            target_date=target_date,
+                            doc_id="BATCH",
+                            error_type=type(exc).__name__,
+                            error_message=_truncate(str(exc)),
+                        )
+                        await ledger_repo.upsert_day(
+                            target_date,
+                            status=(
+                                LEDGER_STATUS_STOPPED
+                                if is_rate_limit_error(exc)
+                                else LEDGER_STATUS_FAILED
+                            ),
+                            error_message=_truncate(f"{type(exc).__name__}: {exc}"),
+                        )
+
+                    # 失敗記録＋台帳更新＋commit を1再試行単位として実行する。
+                    # ロック時は rollback 後に再適用して commit する。
+                    await _run_with_db_lock_retry(
+                        session,
+                        label=f"day-error:{target_date}",
+                        operation=_save_day_error,
                     )
-                    await ledger_repo.upsert_day(
-                        target_date,
-                        status=(
-                            LEDGER_STATUS_STOPPED
-                            if is_rate_limit_error(exc)
-                            else LEDGER_STATUS_FAILED
-                        ),
-                        error_message=_truncate(f"{type(exc).__name__}: {exc}"),
-                    )
-                    await _commit_with_retry(session, label=f"day-error:{target_date}")
                 except Exception as record_exc:  # noqa: BLE001
                     # 失敗記録の書き込み自体がDBロック等で落ちてもバッチ全体は継続する
                     logger.error(
@@ -337,17 +362,26 @@ async def _run(args: argparse.Namespace) -> int:
                 status = LEDGER_STATUS_FAILED
                 first_doc, first_error = sorted(result.failed_documents.items())[0]
                 error_message = _truncate(f"{first_doc}: {first_error}")
-            await ledger_repo.upsert_day(
-                target_date,
-                status=status,
-                documents_total=result.documents_total,
-                documents_processed=result.documents_processed,
-                records_inserted=result.records_inserted,
-                records_skipped_duplicate=result.records_skipped_duplicate,
-                documents_failed=result.error_count,
-                error_message=error_message,
+
+            async def _save_day_success() -> None:
+                await ledger_repo.upsert_day(
+                    target_date,
+                    status=status,
+                    documents_total=result.documents_total,
+                    documents_processed=result.documents_processed,
+                    records_inserted=result.records_inserted,
+                    records_skipped_duplicate=result.records_skipped_duplicate,
+                    documents_failed=result.error_count,
+                    error_message=error_message,
+                )
+
+            # 台帳 upsert（flush含む）＋commit を1再試行単位として実行する。
+            # ロック時は rollback 後に upsert から再適用して commit する。
+            await _run_with_db_lock_retry(
+                session,
+                label=f"day:{target_date}",
+                operation=_save_day_success,
             )
-            await _commit_with_retry(session, label=f"day:{target_date}")
 
             if result.stopped_early:
                 rate_limited = True
