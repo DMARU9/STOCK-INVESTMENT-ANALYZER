@@ -87,22 +87,26 @@ def _is_db_lock_error(exc: BaseException) -> bool:
 
 
 async def _commit_with_retry(session: AsyncSession, *, label: str) -> None:
-    """commit を DB ロック時に待機・再試行します."""
+    """commit を DB ロック時に待機・再試行します.
+
+    リトライ前に rollback して PendingRollbackError の連鎖を防ぎます。
+    """
     for attempt in range(1, _DB_LOCK_MAX_ATTEMPTS + 1):
         try:
             await session.commit()
             return
         except Exception as exc:  # noqa: BLE001 - lock判定のため広く捕捉
+            await session.rollback()
             if not _is_db_lock_error(exc) or attempt >= _DB_LOCK_MAX_ATTEMPTS:
                 raise
-            await session.rollback()
-            wait = _DB_LOCK_BASE_SLEEP_SECONDS * attempt
+            wait = min(_DB_LOCK_BASE_SLEEP_SECONDS * (2 ** (attempt - 1)), 8.0)
             logger.warning(
-                "DB locked on commit (%s). retrying in %.1fs (%s/%s)",
+                "DB locked on commit (%s). retrying in %.1fs (%s/%s): %s",
                 label,
                 wait,
                 attempt,
                 _DB_LOCK_MAX_ATTEMPTS,
+                exc,
             )
             await asyncio.sleep(wait)
 
@@ -287,6 +291,9 @@ async def _run(args: argparse.Namespace) -> int:
 
                 logger.exception("Date processing failed date=%s", target_date)
                 try:
+                    # DBロック/OperationalError でセッションが invalid になっていても
+                    # PendingRollbackError を連鎖させないよう先に rollback する。
+                    await session.rollback()
                     await failure_repo.record_failure(
                         target_date=target_date,
                         doc_id="BATCH",

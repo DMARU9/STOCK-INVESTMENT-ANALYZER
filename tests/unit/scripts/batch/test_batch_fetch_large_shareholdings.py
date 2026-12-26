@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.models.core.base import Base
@@ -361,3 +362,39 @@ async def test_run_records_document_failures_in_failure_table(db_session) -> Non
     assert ledger is not None
     assert ledger.status == LEDGER_STATUS_FAILED
     assert ledger.documents_failed == 1
+
+@pytest.mark.asyncio
+async def test_commit_with_retry_retries_on_database_locked(db_session) -> None:
+    """database is locked では rollback して再試行し、最終的に commit できる。"""
+    session, _maker = db_session
+    real_commit = session.commit
+    attempts = {"n": 0}
+
+    async def _flaky_commit():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise OperationalError("BEGIN", {}, Exception("database is locked"))
+        return await real_commit()
+
+    with patch.object(mod.asyncio, "sleep", return_value=None):
+        with patch.object(session, "commit", side_effect=_flaky_commit):
+            await mod._commit_with_retry(session, label="test-lock")
+
+    assert attempts["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_commit_with_retry_rolls_back_before_reraise(db_session) -> None:
+    """ロック以外のエラーでも rollback して PendingRollbackError を連鎖させない。"""
+    session, _maker = db_session
+    await session.execute(select(func.count()).select_from(LargeShareholdingFetchLedger))
+
+    async def _boom():
+        raise RuntimeError("boom")
+
+    with patch.object(session, "commit", side_effect=_boom):
+        with pytest.raises(RuntimeError, match="boom"):
+            await mod._commit_with_retry(session, label="test-boom")
+
+    result = await session.scalar(select(func.count()).select_from(LargeShareholdingFetchLedger))
+    assert result == 0

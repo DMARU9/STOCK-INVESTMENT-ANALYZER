@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Awaitable, Callable, Optional
 
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.market_data.disclosure import (
@@ -123,6 +124,20 @@ def _normalize_sec_code(value: Any) -> Optional[str]:
 # （決算短信・業績修正の取得サービスと同じ規約）。
 MIN_INTERVAL_SECONDS = 0.5
 DEFAULT_TIMEOUT_SECONDS = 60
+
+# DBロック待機（SQLite "database is locked"）の再試行設定。
+_DB_LOCK_MAX_ATTEMPTS = 5
+_DB_LOCK_BASE_SLEEP_SECONDS = 0.5
+_DB_LOCK_MAX_SLEEP_SECONDS = 8.0
+
+
+def _is_db_lock_error(exc: BaseException) -> bool:
+    """SQLite の database is locked / busy を判定します."""
+    if not isinstance(exc, OperationalError):
+        msg = str(exc).lower()
+        return "database is locked" in msg or "database is busy" in msg
+    msg = str(getattr(exc, "orig", exc)).lower()
+    return "database is locked" in msg or "database is busy" in msg
 
 # fetcher の型: (doc_id) -> ZIP バイト列（テスト注入用）。
 FetchZipFunc = Callable[[str], Awaitable[bytes]]
@@ -285,32 +300,56 @@ class LargeShareholdingService:
         doc_description = str(doc_description_raw) if doc_description_raw else None
         source_url = f"https://api.edinet-fsa.go.jp/api/v2/documents/{doc_id}?type=1"
 
-        records: list[LargeShareholdingEvent] = []
-        for holder in report.shareholders:
-            records.append(
-                LargeShareholdingEvent(
-                    **extracted_to_event_kwargs(
-                        report,
-                        holder,
-                        doc_id=doc_id,
-                        doc_type_code=doc_type_code,
-                        sec_code=sec_code,
-                        submitted_at=submitted_at,
-                        parent_doc_id=parent_doc_id_str,
-                        doc_description=doc_description,
-                        source_document_url=source_url,
+        def _build_records() -> list[LargeShareholdingEvent]:
+            built: list[LargeShareholdingEvent] = []
+            for holder in report.shareholders:
+                built.append(
+                    LargeShareholdingEvent(
+                        **extracted_to_event_kwargs(
+                            report,
+                            holder,
+                            doc_id=doc_id,
+                            doc_type_code=doc_type_code,
+                            sec_code=sec_code,
+                            submitted_at=submitted_at,
+                            parent_doc_id=parent_doc_id_str,
+                            doc_description=doc_description,
+                            source_document_url=source_url,
+                        )
                     )
                 )
-            )
+            return built
 
-        inserted = await self.repository.insert_ignoring_duplicates(records)
-        await self.session.commit()
-        if inserted:
-            return inserted, extraction
-        existing = await self.repository.find_by_doc_id_and_version(
-            doc_id, LARGE_SHAREHOLDING_EXTRACT_VERSION
-        )
-        return existing, extraction
+        for attempt in range(1, _DB_LOCK_MAX_ATTEMPTS + 1):
+            try:
+                records = _build_records()
+                inserted = await self.repository.insert_ignoring_duplicates(records)
+                await self.session.commit()
+                if inserted:
+                    return inserted, extraction
+                existing = await self.repository.find_by_doc_id_and_version(
+                    doc_id, LARGE_SHAREHOLDING_EXTRACT_VERSION
+                )
+                return existing, extraction
+            except Exception as exc:
+                await self.session.rollback()
+                if not _is_db_lock_error(exc) or attempt >= _DB_LOCK_MAX_ATTEMPTS:
+                    raise
+                sleep_sec = min(
+                    _DB_LOCK_BASE_SLEEP_SECONDS * (2 ** (attempt - 1)),
+                    _DB_LOCK_MAX_SLEEP_SECONDS,
+                )
+                logger.warning(
+                    "DB lock on document write doc_id=%s attempt=%s/%s: %s; retrying in %.1fs",
+                    doc_id,
+                    attempt,
+                    _DB_LOCK_MAX_ATTEMPTS,
+                    exc,
+                    sleep_sec,
+                )
+                await asyncio.sleep(sleep_sec)
+        # unreachable
+        raise RuntimeError("unreachable")
 
     async def _record_failure(self, doc: dict[str, Any], error_type: str, message: str) -> None:
         """書類単位の失敗を永続化します（コールバック未注入時は何もしません）."""
