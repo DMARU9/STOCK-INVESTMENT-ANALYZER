@@ -7,6 +7,12 @@
 - scripts.batch.batch_fetch_stock_prices
 - scripts.batch.batch_fetch_nikkei225
 - scripts.batch.batch_fetch_edinet_data
+- scripts.batch.batch_fetch_tdnet_disclosures
+- scripts.batch.batch_fetch_large_shareholdings
+- scripts.batch.batch_fetch_margin_balance
+- scripts.batch.batch_fetch_earnings_summaries
+- scripts.batch.batch_fetch_forecast_revisions
+- scripts.batch.batch_fetch_buyback_disclosures
 
 計算系（既定では実行しない。`--enable-compute-jobs` で有効化）:
 - scripts.batch.batch_run_screening
@@ -15,6 +21,7 @@
 スケジューラ（Windows タスクスケジューラや cron）からこのモジュールを呼び出してください。
 例: `poetry run python -m scripts.batch.runner`
 """
+
 
 from __future__ import annotations
 
@@ -32,8 +39,16 @@ JOBS: Sequence[str] = [
     "scripts.batch.batch_fetch_stock_prices",
     "scripts.batch.batch_fetch_nikkei225",
     "scripts.batch.batch_fetch_edinet_data",
+    # TDnet 開示イベント。 earnings/forecast/buyback 抽出の前段として必須。
+    "scripts.batch.batch_fetch_tdnet_disclosures",
+    # 大量保有（ ledger で success 日付をスキップしつつ直近を再確認）。
+    "scripts.batch.batch_fetch_large_shareholdings",
     # JPX 銘柄別信用取引残高（日次）。直近5営業日を毎回再確認する追いつき方式。
     "scripts.batch.batch_fetch_margin_balance",
+    # 以下は disclosure_event に保存済みの URL から抽出。TDnet 取得の後段。
+    "scripts.batch.batch_fetch_earnings_summaries",
+    "scripts.batch.batch_fetch_forecast_revisions",
+    "scripts.batch.batch_fetch_buyback_disclosures",
 ]
 
 #: 計算系ジョブ。既定では実行せず、--enable-compute-jobs 指定時のみ JOBS の後ろに追加する。
@@ -212,6 +227,35 @@ def run_job(
         # 追いつき: 前日1日分ではなく直近N日分（既定7日）を毎回対象にする（upsert で冪等）
         start, end = pending_date_range(date.today() - timedelta(days=1), days=edinet_pending_days)
         cmd += ["--start-date", start.isoformat(), "--end-date", end.isoformat()]
+
+    # TDnet: 遡及的に直近7日を backfill（insert_ignoring_duplicates で冪等）。
+    # recent のみだと1日休止で恒久的に欠落するため、日付範囲で追いつく。
+    if module == "scripts.batch.batch_fetch_tdnet_disclosures":
+        start, end = pending_date_range(date.today() - timedelta(days=1), days=7)
+        cmd += [
+            "--mode",
+            "backfill",
+            "--start-date",
+            start.isoformat(),
+            "--end-date",
+            end.isoformat(),
+        ]
+
+    # 大量保有: ledger の success 日付はスキップしつつ、直近7日を再確認（追いつき）。
+    # --no-resume は使わない（ledger による resume 動作を維持）。
+    if module == "scripts.batch.batch_fetch_large_shareholdings":
+        start, end = pending_date_range(date.today() - timedelta(days=1), days=7)
+        cmd += ["--from", start.isoformat(), "--to", end.isoformat()]
+
+    # 開示抽出3本: TDnet 取得済み disclosure_event から未処理分を pending で処理。
+    # min-disclosed-date で直近7日（営業日を含む）を開示日下限とし、limit 5000 で取りこぼしを防ぐ。
+    if module in (
+        "scripts.batch.batch_fetch_earnings_summaries",
+        "scripts.batch.batch_fetch_forecast_revisions",
+        "scripts.batch.batch_fetch_buyback_disclosures",
+    ):
+        min_disclosed_date = (date.today() - timedelta(days=7)).isoformat()
+        cmd += ["--min-disclosed-date", min_disclosed_date, "--limit", "5000"]
 
     # RS の既定引数を付与
     if module == "scripts.batch.batch_run_relative_strength":
