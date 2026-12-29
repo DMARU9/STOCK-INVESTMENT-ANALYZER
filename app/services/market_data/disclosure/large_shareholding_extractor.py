@@ -51,6 +51,7 @@ EDINET が配布する大量保有報告書・変更報告書の XBRL ZIP 内 In
 
 from __future__ import annotations
 
+import logging
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -87,6 +88,20 @@ HOLDER_AXES = (
 )
 # 後方互換のため単数名も残す（外部参照があれば壊さない）。
 HOLDER_AXIS = HOLDER_AXES[0]
+
+logger = logging.getLogger(__name__)
+
+
+def _sanitize_unterminated_entities(text: str) -> str:
+    """未終端の ``&gt`` / ``&lt`` を ``&gt;`` / ``&lt;`` へ補完します.
+
+    実 EDINET XBRL（2023-01-12 の S100PYBK / S100PY3F）では HTML 断片中に
+    ``&gt;&lt;td`` のセミコロンが欠落した ``&gt&lt;td`` が混入しており、
+    厳密 XML パーサが invalid token で失敗します。観測された実パターンに限定し、
+    ``&gt`` / ``&lt`` の直後が ``;`` 以外である場合のみセミコロンを挿入します
+    （``&gt;`` / ``&lt;`` など通常の XML は一切変更しません）。
+    """
+    return re.sub(r"&(gt|lt)(?![a-zA-Z0-9#;])", r"&\1;", text)
 
 # 表紙・発行者要素（軸無しコンテキストで提出されます）。
 CONCEPT_ISSUER_NAME = "NameOfIssuer"
@@ -236,7 +251,21 @@ def _load_shareholding_ixbrl(zip_bytes: bytes) -> tuple[str, ET.Element]:
     try:
         root = ET.fromstring(data.decode("utf-8-sig"))
     except ET.ParseError as exc:
-        raise ExtractionError(f"Failed to parse XBRL document: {exc}") from exc
+        # 破損XML（未終端エンティティ）に対応するフォールバック。厳密パースに
+        # 失敗した場合のみ、観測済みパターン（&gt / &lt の直後が ; 以外）を
+        # 最小限で補完して再パースを試みます。正常な XBRL は strict 経路で
+        # 処理され、この経路は使いません。
+        logger.warning(
+            "Strict XML parse failed for %s (%s); attempting fallback sanitizer",
+            name,
+            exc,
+        )
+        try:
+            sanitized = _sanitize_unterminated_entities(data.decode("utf-8-sig"))
+            root = ET.fromstring(sanitized)
+            logger.warning("Fallback sanitizer succeeded for %s", name)
+        except ET.ParseError as exc2:
+            raise ExtractionError(f"Failed to parse XBRL document: {exc2}") from exc2
     return name, root
 
 
@@ -475,7 +504,17 @@ def extract_shareholding_from_ixbrl(
     try:
         root = ET.fromstring(ixbrl_bytes.decode("utf-8-sig"))
     except ET.ParseError as exc:
-        return LargeShareholdingExtractionResult(error=f"Failed to parse Inline XBRL: {exc}")
+        logger.warning(
+            "Strict Inline XBRL parse failed (%s); attempting fallback sanitizer", exc
+        )
+        try:
+            sanitized = _sanitize_unterminated_entities(ixbrl_bytes.decode("utf-8-sig"))
+            root = ET.fromstring(sanitized)
+            logger.warning("Fallback sanitizer succeeded for inline XBRL")
+        except ET.ParseError as exc2:
+            return LargeShareholdingExtractionResult(
+                error=f"Failed to parse Inline XBRL: {exc2}"
+            )
     return _extract_from_root(root, source_document=source_document, doc_type_code=doc_type_code)
 
 

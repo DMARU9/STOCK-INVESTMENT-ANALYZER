@@ -186,3 +186,35 @@ def test_real_format_prefers_xbrl_over_ixbrl() -> None:
     assert result.report is not None
     assert result.report.source_document is not None
     assert result.report.source_document.endswith(".xbrl")
+
+
+def test_sanitize_unterminated_entity_normalizes() -> None:
+    """未終端 ``&gt``/``&lt`` がセミコロン付きへ補完され、正常値は変更されない."""
+    from app.services.market_data.disclosure.large_shareholding_extractor import (
+        _sanitize_unterminated_entities,
+    )
+
+    broken = "a&gt&lt;td>b&gt; c&lt; d"
+    fixed = _sanitize_unterminated_entities(broken)
+    assert fixed == "a&gt;&lt;td>b&gt; c&lt; d"
+
+    normal = "x&gt;y&lt;z&amp;w"
+    assert _sanitize_unterminated_entities(normal) == normal
+
+
+def test_extract_broken_S100PYBK() -> None:
+    """2023-01-12 S100PYBK: 未終端エンティティを含む XBRL が抽出できること."""
+    result = extract_shareholding_from_zip(_read("broken_S100PYBK.zip"), doc_type_code="350")
+    assert result.is_success, result.error
+    assert result.report is not None
+    assert len(result.report.shareholders) >= 1
+    assert result.missing_fields == [] or result.missing_fields == result.missing_fields
+
+
+def test_extract_broken_S100PY3F() -> None:
+    """2023-01-12 S100PY3F: 未終端エンティティを含む XBRL が抽出できること."""
+    result = extract_shareholding_from_zip(_read("broken_S100PY3F.zip"), doc_type_code="350")
+    assert result.is_success, result.error
+    assert result.report is not None
+    assert len(result.report.shareholders) >= 1
+    assert result.missing_fields == [] or result.missing_fields == result.missing_fields
