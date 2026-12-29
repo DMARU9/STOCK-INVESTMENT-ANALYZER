@@ -40,10 +40,12 @@ EDINET API（既存の ``EdinetAPIClient`` と同一の Subscription-Key を流�
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 from datetime import date, timedelta
 from typing import Optional
 
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.market_data.disclosure import (
@@ -69,6 +71,40 @@ logger = get_logger(__name__)
 
 # 失敗理由を台帳・失敗記録に残す際の最大長（DB の Text を圧迫しないため）。
 _MAX_ERROR_MESSAGE_LENGTH = 2000
+
+# DBロック待機（SQLite "database is locked"）の再試行設定。
+_DB_LOCK_MAX_ATTEMPTS = 5
+_DB_LOCK_BASE_SLEEP_SECONDS = 0.5
+
+
+def _is_db_lock_error(exc: BaseException) -> bool:
+    """SQLite の database is locked を判定します."""
+    if not isinstance(exc, OperationalError):
+        msg = str(exc).lower()
+        return "database is locked" in msg or "database is busy" in msg
+    msg = str(getattr(exc, "orig", exc)).lower()
+    return "database is locked" in msg or "database is busy" in msg
+
+
+async def _commit_with_retry(session: AsyncSession, *, label: str) -> None:
+    """commit を DB ロック時に待機・再試行します."""
+    for attempt in range(1, _DB_LOCK_MAX_ATTEMPTS + 1):
+        try:
+            await session.commit()
+            return
+        except Exception as exc:  # noqa: BLE001 - lock判定のため広く捕捉
+            if not _is_db_lock_error(exc) or attempt >= _DB_LOCK_MAX_ATTEMPTS:
+                raise
+            await session.rollback()
+            wait = _DB_LOCK_BASE_SLEEP_SECONDS * attempt
+            logger.warning(
+                "DB locked on commit (%s). retrying in %.1fs (%s/%s)",
+                label,
+                wait,
+                attempt,
+                _DB_LOCK_MAX_ATTEMPTS,
+            )
+            await asyncio.sleep(wait)
 
 
 def _parse_date(text: str) -> date:
@@ -250,14 +286,31 @@ async def _run(args: argparse.Namespace) -> int:
                 )
 
                 logger.exception("Date processing failed date=%s", target_date)
-                await ledger_repo.upsert_day(
-                    target_date,
-                    status=(
-                        LEDGER_STATUS_STOPPED if is_rate_limit_error(exc) else LEDGER_STATUS_FAILED
-                    ),
-                    error_message=_truncate(f"{type(exc).__name__}: {exc}"),
-                )
-                await session.commit()
+                try:
+                    await failure_repo.record_failure(
+                        target_date=target_date,
+                        doc_id="BATCH",
+                        error_type=type(exc).__name__,
+                        error_message=_truncate(str(exc)),
+                    )
+                    await ledger_repo.upsert_day(
+                        target_date,
+                        status=(
+                            LEDGER_STATUS_STOPPED
+                            if is_rate_limit_error(exc)
+                            else LEDGER_STATUS_FAILED
+                        ),
+                        error_message=_truncate(f"{type(exc).__name__}: {exc}"),
+                    )
+                    await _commit_with_retry(session, label=f"day-error:{target_date}")
+                except Exception as record_exc:  # noqa: BLE001
+                    # 失敗記録の書き込み自体がDBロック等で落ちてもバッチ全体は継続する
+                    logger.error(
+                        "Failed to record failure for date=%s (continuing): %s",
+                        target_date,
+                        record_exc,
+                    )
+                    await session.rollback()
                 if is_rate_limit_error(exc):
                     rate_limited = True
                     break
@@ -294,7 +347,7 @@ async def _run(args: argparse.Namespace) -> int:
                 documents_failed=result.error_count,
                 error_message=error_message,
             )
-            await session.commit()
+            await _commit_with_retry(session, label=f"day:{target_date}")
 
             if result.stopped_early:
                 rate_limited = True
