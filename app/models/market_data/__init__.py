@@ -16,6 +16,13 @@ from .edinet import (
     StockSplit,
 )
 from .margin_balance import MarginBalance, MarginBalanceDocument
+from .irbank import (
+    DividendHistory,
+    IrbankFetchLedger,
+    JsfMarginDaily,
+    JsfReverseFee,
+    WeeklyMarginBalance,
+)
 from .nikkei225 import Nikkei2251d
 from .relative_strength import RelativeStrength
 from .stock_master import (
@@ -39,6 +46,11 @@ __all__ = [
     "DividendYieldHistory",
     "MarginBalance",
     "MarginBalanceDocument",
+    "JsfMarginDaily",
+    "JsfReverseFee",
+    "WeeklyMarginBalance",
+    "DividendHistory",
+    "IrbankFetchLedger",
     "Nikkei2251d",
     "RelativeStrength",
     "EdinetCashFlowStatement",
