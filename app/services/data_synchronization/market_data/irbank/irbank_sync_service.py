@@ -164,6 +164,52 @@ def _pick(row: dict[str, Any], *keys: str) -> Any:
     return None
 
 
+def _extract_jsf_rows(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict):
+        v = payload.get("days")
+        if isinstance(v, list):
+            return [r for r in v if isinstance(r, dict)]
+    return _normalize_rows(payload)
+
+
+def _extract_jsf_reverse_items(payload: Any) -> list[tuple[str, dict[str, Any]]]:
+    items: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(payload, dict):
+        for key in ("reverse", "other_exchange_reverse"):
+            v = payload.get(key)
+            if isinstance(v, list):
+                for r in v:
+                    if isinstance(r, dict):
+                        items.append((key, r))
+    return items
+
+
+def _extract_weekly_rows(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict):
+        v = payload.get("weeks")
+        if isinstance(v, list):
+            return [r for r in v if isinstance(r, dict)]
+    return _normalize_rows(payload)
+
+
+def _extract_dividend_rows(payload: Any) -> tuple[list[dict[str, Any]], bool]:
+    # returns (rows, empty_ok)
+    rows: list[dict[str, Any]] = []
+    if isinstance(payload, dict):
+        if isinstance(payload.get("records"), list):
+            recs = [r for r in payload["records"] if isinstance(r, dict)]
+            if not recs:
+                return [], True
+            return recs, False
+    if isinstance(payload, list):
+        recs = [r for r in payload if isinstance(r, dict)]
+        return recs, (len(recs) == 0)
+    # payload に reason だけのケース
+    if isinstance(payload, dict) and "reason" in payload and not rows:
+        return [], True
+    return _normalize_rows(payload), False
+
+
 def _normalize_rows(payload: Any) -> list[dict[str, Any]]:
     """APIレスポンスを row dict のリストに正規化する."""
     if payload is None:
@@ -171,20 +217,17 @@ def _normalize_rows(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         return [r for r in payload if isinstance(r, dict)]
     if isinstance(payload, dict):
-        # よくある包み: {data:[...]}, {items:[...]}, {result:[...]}
         for key in ("data", "items", "result", "rows", "values", "list"):
             v = payload.get(key)
             if isinstance(v, list):
                 return [r for r in v if isinstance(r, dict)]
-        # 日付キー -> 値 のマップ形式の場合
-        rows: list[dict[str, Any]] = []
+        rows_map: list[dict[str, Any]] = []
         for k, v in payload.items():
             if isinstance(v, dict):
                 row = {"date": k, **v}
-                rows.append(row)
-        if rows:
-            return rows
-        # 単一オブジェクト
+                rows_map.append(row)
+        if rows_map:
+            return rows_map
         if any(isinstance(v, (str, int, float)) for v in payload.values()):
             return [payload]
     return []
@@ -377,25 +420,37 @@ class IrbankSyncService:
         fetched_at = _utcnow()
         if kind == DATA_KIND_JSF_MARGIN:
             payload = await asyncio.to_thread(self.client.get_jsf_margin_daily, stock_code, period="1y")
-            rows = _normalize_rows(payload)
-            return await self._store_jsf_margin(stock_code, rows, fetched_at)
+            rows = _extract_jsf_rows(payload)
+            reverse_items = _extract_jsf_reverse_items(payload)
+            return await self._store_jsf_margin(stock_code, rows, reverse_items, fetched_at)
         if kind == DATA_KIND_WEEKLY_MARGIN:
             payload = await asyncio.to_thread(self.client.get_weekly_margin_balance, stock_code, period="52w")
-            rows = _normalize_rows(payload)
+            rows = _extract_weekly_rows(payload)
             return await self._store_weekly_margin(stock_code, rows, fetched_at)
         if kind == DATA_KIND_DIVIDEND:
             if not edinet_code:
                 raise IrbankApiError(f"edinet_code is required for dividend fetch: stock_code={stock_code}")
             payload = await asyncio.to_thread(self.client.get_dividends, edinet_code)
-            rows = _normalize_rows(payload)
+            rows, empty_ok = _extract_dividend_rows(payload)
+            if empty_ok:
+                # 対象なし（ok, 0件）として記録: _store は 0 件で空 upsert するだけ
+                await self._store_dividends(stock_code, edinet_code, [], fetched_at)
+                return 0
             return await self._store_dividends(stock_code, edinet_code, rows, fetched_at)
         raise ValueError(f"unknown kind: {kind}")
 
-    async def _store_jsf_margin(self, stock_code: str, rows: list[dict[str, Any]], fetched_at: datetime) -> int:
+    async def _store_jsf_margin(
+        self,
+        stock_code: str,
+        rows: list[dict[str, Any]],
+        reverse_items: list[tuple[str, dict[str, Any]]],
+        fetched_at: datetime,
+    ) -> int:
         code = _normalize_stock_code(stock_code)
         margin_records: list[dict[str, Any]] = []
-        fee_records: list[dict[str, Any]] = []
-        for row in rows:
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
             target_date = _to_date(_pick(row, "date", "target_date", "day", "settlement_date", "record_date"))
             if target_date is None:
                 continue
@@ -403,36 +458,37 @@ class IrbankSyncService:
                 {
                     "stock_code": code,
                     "target_date": target_date,
-                    "loan_new": _to_int(_pick(row, "loan_new", "new_loan", "financing_new", "lending_new")),
-                    "loan_return": _to_int(_pick(row, "loan_return", "return_loan", "financing_return", "repayment")),
-                    "loan_balance": _to_int(_pick(row, "loan_balance", "balance_loan", "financing_balance", "loan")),
-                    "stock_new": _to_int(_pick(row, "stock_new", "new_stock", "borrowing_new", "stock_lending_new")),
-                    "stock_return": _to_int(_pick(row, "stock_return", "return_stock", "borrowing_return", "stock_lending_return")),
-                    "stock_balance": _to_int(_pick(row, "stock_balance", "balance_stock", "borrowing_balance", "stock_loan")),
-                    "net_balance": _to_int(_pick(row, "net_balance", "net", "balance_net")),
-                    "loan_ratio": _to_float(_pick(row, "loan_ratio", "ratio", "lending_ratio")),
+                    "loan_new": _to_int(_pick(row, "loan_new")),
+                    "loan_return": _to_int(_pick(row, "loan_repay")),
+                    "loan_balance": _to_int(_pick(row, "loan_balance")),
+                    "stock_new": _to_int(_pick(row, "stock_loan_new")),
+                    "stock_return": _to_int(_pick(row, "stock_loan_repay")),
+                    "stock_balance": _to_int(_pick(row, "stock_loan_balance")),
+                    "net_balance": _to_int(_pick(row, "net_balance")),
+                    "loan_ratio": _to_float(_pick(row, "lending_ratio")),
                     "source": IRBANK_SOURCE,
                     "fetched_at": fetched_at,
                 }
             )
-            # 逆日歩は同レスポンスに含まれる場合がある。無ければスキップ。
-            reverse_fee = _to_float(_pick(row, "reverse_fee", "reverse_daily_fee", "fee", "reverse_fee_value"))
-            days = _to_int(_pick(row, "days", "day_count", "reverse_days"))
-            total_fee = _to_float(_pick(row, "total_fee", "reverse_total_fee", "total"))
-            market = _pick(row, "market", "market_name")
-            if reverse_fee is not None or days is not None or total_fee is not None:
-                fee_records.append(
-                    {
-                        "stock_code": code,
-                        "target_date": target_date,
-                        "reverse_fee": reverse_fee,
-                        "days": days,
-                        "total_fee": total_fee,
-                        "market": str(market) if market is not None else "",
-                        "source": IRBANK_SOURCE,
-                        "fetched_at": fetched_at,
-                    }
-                )
+        fee_records: list[dict[str, Any]] = []
+        for market, item in reverse_items or []:
+            if not isinstance(item, dict):
+                continue
+            target_date = _to_date(_pick(item, "date", "target_date", "day", "settlement_date", "record_date"))
+            if target_date is None:
+                continue
+            fee_records.append(
+                {
+                    "stock_code": code,
+                    "target_date": target_date,
+                    "reverse_fee": _to_float(_pick(item, "fee_per_day")),
+                    "days": _to_int(_pick(item, "fee_days")),
+                    "total_fee": _to_float(_pick(item, "fee_total")),
+                    "market": str(market) if market is not None else "",
+                    "source": IRBANK_SOURCE,
+                    "fetched_at": fetched_at,
+                }
+            )
 
         await self._sqlite_upsert(
             JsfMarginDaily.__table__,
@@ -454,28 +510,35 @@ class IrbankSyncService:
     async def _store_weekly_margin(self, stock_code: str, rows: list[dict[str, Any]], fetched_at: datetime) -> int:
         code = _normalize_stock_code(stock_code)
         records: list[dict[str, Any]] = []
-        for row in rows:
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            # 実API: report_date（週次公表日）
             published_date = _to_date(
-                _pick(row, "date", "published_date", "week_end", "week", "public_date", "record_date")
+                _pick(row, "report_date", "published_date", "date", "week_end", "week", "public_date", "record_date")
             )
             if published_date is None:
                 continue
+            # 実API: 接尾辞なし=分割調整後、*_reported=公表値
+            # DB列: 素の列=公表値、*_adjusted=調整後
             records.append(
                 {
                     "stock_code": code,
                     "published_date": published_date,
-                    "margin_buy": _to_int(_pick(row, "margin_buy", "buy_balance", "long", "margin_buy_balance")),
-                    "margin_sell": _to_int(_pick(row, "margin_sell", "sell_balance", "short", "margin_sell_balance")),
-                    "margin_buy_institutional": _to_int(_pick(row, "margin_buy_institutional", "buy_institutional", "institutional_buy")),
-                    "margin_sell_institutional": _to_int(_pick(row, "margin_sell_institutional", "sell_institutional", "institutional_sell")),
-                    "margin_buy_general": _to_int(_pick(row, "margin_buy_general", "buy_general", "general_buy")),
-                    "margin_sell_general": _to_int(_pick(row, "margin_sell_general", "sell_general", "general_sell")),
-                    "margin_buy_adjusted": _to_int(_pick(row, "margin_buy_adjusted", "buy_adjusted", "long_adjusted")),
-                    "margin_sell_adjusted": _to_int(_pick(row, "margin_sell_adjusted", "sell_adjusted", "short_adjusted")),
-                    "margin_buy_institutional_adjusted": _to_int(_pick(row, "margin_buy_institutional_adjusted", "buy_institutional_adjusted")),
-                    "margin_sell_institutional_adjusted": _to_int(_pick(row, "margin_sell_institutional_adjusted", "sell_institutional_adjusted")),
-                    "margin_buy_general_adjusted": _to_int(_pick(row, "margin_buy_general_adjusted", "buy_general_adjusted")),
-                    "margin_sell_general_adjusted": _to_int(_pick(row, "margin_sell_general_adjusted", "sell_general_adjusted")),
+                    # 公表値（*_reported）
+                    "margin_buy": _to_int(_pick(row, "buy_balance_total_reported")),
+                    "margin_sell": _to_int(_pick(row, "sell_balance_total_reported")),
+                    "margin_buy_institutional": _to_int(_pick(row, "buy_balance_regulated_reported")),
+                    "margin_sell_institutional": _to_int(_pick(row, "sell_balance_regulated_reported")),
+                    "margin_buy_general": _to_int(_pick(row, "buy_balance_general_reported")),
+                    "margin_sell_general": _to_int(_pick(row, "sell_balance_general_reported")),
+                    # 調整後（接尾辞なし）
+                    "margin_buy_adjusted": _to_int(_pick(row, "buy_balance_total")),
+                    "margin_sell_adjusted": _to_int(_pick(row, "sell_balance_total")),
+                    "margin_buy_institutional_adjusted": _to_int(_pick(row, "buy_balance_regulated")),
+                    "margin_sell_institutional_adjusted": _to_int(_pick(row, "sell_balance_regulated")),
+                    "margin_buy_general_adjusted": _to_int(_pick(row, "buy_balance_general")),
+                    "margin_sell_general_adjusted": _to_int(_pick(row, "sell_balance_general")),
                     "source": IRBANK_SOURCE,
                     "fetched_at": fetched_at,
                 }
@@ -502,28 +565,45 @@ class IrbankSyncService:
     ) -> int:
         code = _normalize_stock_code(stock_code)
         records: list[dict[str, Any]] = []
-        for row in rows:
-            fiscal_period = _pick(row, "fiscal_period", "period", "fy", "fiscal_year", "year", "term")
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            # 実API: fiscal_year (int) / records[]。fiscal_period は fiscal_year を文字列化。
+            fiscal_year = _pick(row, "fiscal_year")
+            fiscal_period = _pick(row, "fiscal_period", "period", "fy", "year", "term")
+            if fiscal_period is None and fiscal_year is not None:
+                fiscal_period = str(fiscal_year)
             if fiscal_period is None:
-                # 日付しかない場合はYYYY-MMで代用
                 d = _to_date(_pick(row, "date", "announcement_date"))
                 fiscal_period = d.strftime("%Y-%m") if d else None
             if fiscal_period is None:
                 continue
             fiscal_period_str = str(fiscal_period).strip()
             fiscal_year_end = _to_date(_pick(row, "fiscal_year_end", "year_end", "period_end", "end_date"))
+            # source_refs: [{doc_id, source}] の配列。先頭の doc_id を使う。
+            source_doc_id = None
+            source_refs = row.get("source_refs")
+            if isinstance(source_refs, list) and source_refs:
+                first = source_refs[0]
+                if isinstance(first, dict) and first.get("doc_id") is not None:
+                    source_doc_id = str(first.get("doc_id"))
+            if source_doc_id is None:
+                picked = _pick(row, "source_doc_id", "doc_id", "document_id")
+                if picked is not None:
+                    source_doc_id = str(picked)
             records.append(
                 {
                     "stock_code": code,
                     "edinet_code": edinet_code,
                     "fiscal_period": fiscal_period_str,
                     "fiscal_year_end": fiscal_year_end,
-                    "annual_dividend": _to_float(_pick(row, "annual_dividend", "dividend", "dps", "dividend_per_share")),
-                    "adjusted_dividend": _to_float(_pick(row, "adjusted_dividend", "adjusted_dps", "dividend_adjusted")),
+                    # 実API: annual_dps / annual_dps_adjusted
+                    "annual_dividend": _to_float(_pick(row, "annual_dps", "annual_dividend", "dividend", "dps", "dividend_per_share")),
+                    "adjusted_dividend": _to_float(_pick(row, "annual_dps_adjusted", "adjusted_dividend", "adjusted_dps", "dividend_adjusted")),
                     "payout_ratio": _to_float(_pick(row, "payout_ratio", "dividend_payout_ratio")),
                     "doe": _to_float(_pick(row, "doe")),
-                    "consecutive_increase_years": _to_int(_pick(row, "consecutive_increase_years", "continuous_increase_years", "increase_years")),
-                    "source_doc_id": (str(_pick(row, "source_doc_id", "doc_id", "document_id")) if _pick(row, "source_doc_id", "doc_id", "document_id") is not None else None),
+                    "consecutive_increase_years": _to_int(_pick(row, "consecutive_dividend_increase_years", "consecutive_increase_years", "continuous_increase_years", "increase_years")),
+                    "source_doc_id": source_doc_id,
                     "source": IRBANK_SOURCE,
                     "fetched_at": fetched_at,
                 }
