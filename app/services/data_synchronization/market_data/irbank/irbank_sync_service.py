@@ -630,7 +630,8 @@ class IrbankSyncService:
         record_count: Optional[int],
     ) -> None:
         now = _utcnow()
-        stmt = sqlite_insert(IrbankFetchLedger.__table__).values(
+        table: Any = IrbankFetchLedger.__table__
+        stmt = sqlite_insert(table).values(
             data_kind=kind,
             stock_code=_normalize_stock_code(stock_code),
             edinet_code=edinet_code,
